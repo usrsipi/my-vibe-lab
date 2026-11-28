@@ -5,6 +5,7 @@ import {
   Copy,
   Palette,
   Send,
+  Smartphone,
   Terminal,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -19,6 +20,7 @@ interface CommandPaletteProps {
   onOpenChange: (open: boolean) => void;
   onPingEdge: () => Promise<void>;
   onForgeIdea: () => Promise<void>;
+  onCheckInDevice: () => Promise<void>;
   onChangeAccent: (accent: AccentPreference) => void;
 }
 
@@ -27,6 +29,7 @@ export function CommandPalette({
   onOpenChange,
   onPingEdge,
   onForgeIdea,
+  onCheckInDevice,
   onChangeAccent,
 }: CommandPaletteProps) {
   const jumpTo = (selector: string) => {
@@ -45,6 +48,13 @@ export function CommandPalette({
     const el = document.querySelector('#idea-forge');
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     void onForgeIdea();
+  };
+
+  const handleCheckInAction = () => {
+    onOpenChange(false);
+    const el = document.querySelector('#device-checkins');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    void onCheckInDevice();
   };
 
   const handleCopyEmail = async () => {
@@ -127,6 +137,14 @@ export function CommandPalette({
               <span className="font-mono text-[10px] text-zinc-500">#idea</span>
             </Command.Item>
 
+            <Command.Item onSelect={() => jumpTo('#device-checkins')}>
+              <span className="flex items-center gap-2">
+                <ArrowRight className="h-3.5 w-3.5 text-[#A1A1AA]" />
+                <span>Jump to Cross-Device Check-Ins</span>
+              </span>
+              <span className="font-mono text-[10px] text-zinc-500">#kv</span>
+            </Command.Item>
+
             <Command.Item onSelect={() => jumpTo('#stack-links')}>
               <span className="flex items-center gap-2">
                 <ArrowRight className="h-3.5 w-3.5 text-[#A1A1AA]" />
@@ -151,6 +169,14 @@ export function CommandPalette({
                 <span>Forge Project Idea (/api/idea)</span>
               </span>
               <span className="font-mono text-[10px] text-zinc-500">POST</span>
+            </Command.Item>
+
+            <Command.Item onSelect={handleCheckInAction}>
+              <span className="flex items-center gap-2">
+                <Smartphone className="h-3.5 w-3.5 text-[var(--accent-text)]" />
+                <span>Check In Current Device (/api/checkin)</span>
+              </span>
+              <span className="font-mono text-[10px] text-zinc-500">KV</span>
             </Command.Item>
 
             <Command.Item onSelect={() => void handleCopyEmail()}>

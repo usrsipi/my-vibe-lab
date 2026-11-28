@@ -4,9 +4,13 @@ import {
   ArrowUpRight,
   Check,
   Copy,
+  Database,
   ExternalLink,
+  Laptop,
   Loader2,
+  RefreshCw,
   Send,
+  Smartphone,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -21,7 +25,11 @@ import {
   PROFILE_LINKS,
   STACK_ITEMS,
 } from '../data/portfolioData';
-import { EdgeTelemetryResponse, IdeaApiResponse } from '../lib/api';
+import {
+  CheckinsResponse,
+  EdgeTelemetryResponse,
+  IdeaApiResponse,
+} from '../lib/api';
 import { cn } from '../lib/utils';
 
 interface BentoShowcaseProps {
@@ -36,6 +44,29 @@ interface BentoShowcaseProps {
   onGenerateIdea: (cat?: IdeaCategory) => Promise<void>;
   accentPref: AccentPreference;
   onChangeAccent: (pref: AccentPreference) => void;
+  checkins: CheckinsResponse | null;
+  isRefreshingCheckins: boolean;
+  isSubmittingCheckin: boolean;
+  onRefreshCheckins: () => Promise<void>;
+  onSubmitCheckin: (note: string) => Promise<void>;
+}
+
+function formatRelativeTime(isoTimestamp: string, nowMs: number): string {
+  const then = Date.parse(isoTimestamp);
+  if (Number.isNaN(then)) return 'just now';
+  const diffSec = Math.max(0, Math.floor((nowMs - then) / 1000));
+  if (diffSec < 10) return 'just now';
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
+function isMobileDeviceLabel(device: string): boolean {
+  return /iphone|android phone|ipad|tablet|mobile/i.test(device);
 }
 
 export function BentoShowcase({
@@ -50,10 +81,22 @@ export function BentoShowcase({
   onGenerateIdea,
   accentPref,
   onChangeAccent,
+  checkins,
+  isRefreshingCheckins,
+  isSubmittingCheckin,
+  onRefreshCheckins,
+  onSubmitCheckin,
 }: BentoShowcaseProps) {
   const [selectedExperiment, setSelectedExperiment] =
     useState<FeaturedExperiment | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
+  const [checkinNote, setCheckinNote] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (!selectedExperiment) return;
@@ -489,6 +532,193 @@ export function BentoShowcase({
                   );
                 })}
               </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 5 (Full Width): Live Cross-Device Check-In (Workers KV + Live Logs) */}
+        <div
+          id="device-checkins"
+          className="lg:col-span-12 rounded-2xl border border-white/[0.08] bg-[#111113] p-5 sm:p-6"
+        >
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Left column: Counter, KV Badge, Note Input & Check-In Action */}
+            <div className="lg:col-span-5 flex flex-col justify-between gap-5 lg:border-r lg:border-white/[0.08] lg:pr-6">
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-[#A1A1AA]">
+                    Cross-Device KV · /api/checkin
+                  </span>
+
+                  {/* KV Connected Status Badge */}
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#09090B] px-2.5 py-0.5 font-mono text-[10px] text-[#A1A1AA]">
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'h-1.5 w-1.5 rounded-full',
+                        checkins?.kvConnected ? 'bg-emerald-400' : 'bg-amber-400'
+                      )}
+                    />
+                    <Database className="h-2.5 w-2.5" aria-hidden="true" />
+                    <span>
+                      {checkins?.kvConnected
+                        ? 'KV Connected'
+                        : checkins?.mode === 'preview'
+                          ? 'Preview Fallback'
+                          : 'KV Unbound'}
+                    </span>
+                  </span>
+                </div>
+
+                <div className="mt-3 flex items-baseline gap-3">
+                  <span className="font-mono text-3xl font-semibold tabular-nums tracking-tight text-[#FAFAFA]">
+                    {checkins ? String(checkins.totalCount).padStart(2, '0') : '00'}
+                  </span>
+                  <span className="text-xs text-[#A1A1AA]">
+                    Total Saved Check-Ins
+                  </span>
+                </div>
+
+                <p className="mt-2 text-xs leading-relaxed text-[#A1A1AA]">
+                  Tap from your phone or Chromebook to persist a live edge record to
+                  Cloudflare KV and emit a structured Workers Log entry.
+                </p>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void onSubmitCheckin(checkinNote).then(() => setCheckinNote(''));
+                }}
+                className="space-y-3"
+              >
+                <div>
+                  <label htmlFor="checkin-note-input" className="sr-only">
+                    Optional device check-in note
+                  </label>
+                  <input
+                    id="checkin-note-input"
+                    type="text"
+                    maxLength={120}
+                    value={checkinNote}
+                    onChange={(e) => setCheckinNote(e.target.value)}
+                    placeholder="Optional note (e.g. Hello from my phone!)"
+                    className="h-9 w-full rounded-lg border border-white/[0.08] bg-[#09090B] px-3 text-xs text-[#FAFAFA] placeholder:text-zinc-500 focus:border-[var(--accent-ring)] focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <motion.button
+                    type="submit"
+                    whileTap={{ scale: 0.97 }}
+                    disabled={isSubmittingCheckin}
+                    className="inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-lg bg-[#FAFAFA] px-3.5 text-xs font-medium text-[#09090B] transition-colors hover:bg-zinc-200 disabled:opacity-60 whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)]"
+                  >
+                    {isSubmittingCheckin ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>
+                      {isSubmittingCheckin ? 'Saving to KV…' : 'Check In Device'}
+                    </span>
+                  </motion.button>
+
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.97 }}
+                    disabled={isRefreshingCheckins}
+                    onClick={() => void onRefreshCheckins()}
+                    aria-label="Refresh recent device check-ins"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#09090B] px-3 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-white/[0.18] hover:text-[#FAFAFA] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)]"
+                  >
+                    <RefreshCw
+                      className={cn(
+                        'h-3.5 w-3.5',
+                        isRefreshingCheckins && 'animate-spin'
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span>Refresh</span>
+                  </motion.button>
+                </div>
+              </form>
+            </div>
+
+            {/* Right column: Linear-style Recent Check-Ins Feed */}
+            <div className="lg:col-span-7 flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
+                <h2 className="text-sm font-semibold tracking-tight text-[#FAFAFA]">
+                  Recent Cross-Device Activity
+                </h2>
+                <span className="font-mono text-[11px] text-zinc-500">
+                  Auto-sync · 10s
+                </span>
+              </div>
+
+              {checkins && checkins.recent.length > 0 ? (
+                <div className="divide-y divide-white/[0.06] max-h-[260px] overflow-y-auto pr-1">
+                  <AnimatePresence initial={false}>
+                    {checkins.recent.map((entry) => {
+                      const mobile = isMobileDeviceLabel(entry.device);
+                      return (
+                        <motion.div
+                          key={entry.id}
+                          initial={{ opacity: 0, y: -6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.18 }}
+                          className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                        >
+                          <div className="min-w-0 flex items-center gap-3">
+                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-white/[0.08] bg-[#09090B] text-[#A1A1AA]">
+                              {mobile ? (
+                                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                              ) : (
+                                <Laptop className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
+                            </span>
+
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-medium text-[#FAFAFA]">
+                                  {entry.device}
+                                </span>
+                                <span className="text-zinc-600">·</span>
+                                <span className="font-mono text-[11px] text-[#A1A1AA]">
+                                  {entry.city}, {entry.country}
+                                </span>
+                                <span className="text-zinc-600">·</span>
+                                <span className="font-mono text-[10px] text-zinc-500">
+                                  {entry.colo}
+                                </span>
+                              </div>
+                              {entry.note && (
+                                <p className="mt-0.5 truncate text-xs text-zinc-400">
+                                  “{entry.note}”
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-500">
+                            {formatRelativeTime(entry.timestamp, nowMs)}
+                          </span>
+                        </motion.div>
+                      );
+                    })}
+                  </AnimatePresence>
+                </div>
+              ) : (
+                <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-white/[0.08] bg-[#09090B]/60 py-10 px-4 text-center mt-3">
+                  <p className="text-xs font-medium text-[#FAFAFA]">
+                    No device check-ins recorded yet
+                  </p>
+                  <p className="mt-1 text-xs text-[#A1A1AA]">
+                    Click “Check In Device” to write the first entry to Cloudflare KV.
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         </div>

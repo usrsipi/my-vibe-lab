@@ -2,6 +2,15 @@
   "name": "my-vibe-lab",
   "main": "./src/worker.ts",
   "compatibility_date": "2026-11-28",
+  "observability": {
+    "enabled": true
+  },
+  "kv_namespaces": [
+    {
+      "binding": "VIBE_KV",
+      "id": "f56699e9c55341c385d38883351b2693"
+    }
+  ],
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",

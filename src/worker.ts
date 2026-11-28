@@ -2,6 +2,10 @@ interface Env {
   ASSETS: {
     fetch: (req: Request) => Promise<Response>;
   };
+  VIBE_KV?: {
+    get: (key: string) => Promise<string | null>;
+    put: (key: string, value: string) => Promise<void>;
+  };
 }
 
 type IdeaCategory = 'SaaS' | 'AI Tool' | 'Developer Utility';
@@ -13,6 +17,23 @@ interface IdeaTemplate {
   stack: string[];
   difficulty: 'Low · 1d' | 'Medium · 3d' | 'High · 1w';
 }
+
+interface CheckinEntry {
+  id: string;
+  device: string;
+  city: string;
+  country: string;
+  colo: string;
+  note: string;
+  timestamp: string;
+}
+
+interface VisitsData {
+  totalCount: number;
+  recent: CheckinEntry[];
+}
+
+const VISITS_KV_KEY = 'visits_data';
 
 const ALLOWED_CATEGORIES: readonly IdeaCategory[] = [
   'SaaS',
@@ -135,6 +156,37 @@ function jsonResponse(payload: unknown, status = 200): Response {
   });
 }
 
+function detectDevice(userAgent: string | null): string {
+  const ua = userAgent ?? '';
+  if (/iPhone/i.test(ua)) return 'iPhone';
+  if (/iPad/i.test(ua)) return 'iPad';
+  if (/Android/i.test(ua)) {
+    return /Mobile/i.test(ua) ? 'Android Phone' : 'Android Tablet';
+  }
+  if (/CrOS/i.test(ua)) return 'Chromebook';
+  if (/Macintosh|Mac OS X/i.test(ua)) return 'Mac';
+  if (/Windows/i.test(ua)) return 'Windows PC';
+  if (/Linux/i.test(ua)) return 'Linux PC';
+  return 'Web Device';
+}
+
+function parseVisitsData(raw: string | null): VisitsData {
+  if (!raw) {
+    return { totalCount: 0, recent: [] };
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<VisitsData>;
+    const totalCount =
+      typeof parsed.totalCount === 'number' && Number.isFinite(parsed.totalCount)
+        ? parsed.totalCount
+        : 0;
+    const recent = Array.isArray(parsed.recent) ? parsed.recent : [];
+    return { totalCount, recent };
+  } catch {
+    return { totalCount: 0, recent: [] };
+  }
+}
+
 function handleEdgeRequest(request: Request): Response {
   const cf = (request as any).cf as Record<string, unknown> | undefined;
 
@@ -206,6 +258,87 @@ async function handleIdeaRequest(request: Request): Promise<Response> {
   });
 }
 
+async function handleGetCheckins(env: Env): Promise<Response> {
+  if (!env.VIBE_KV) {
+    return jsonResponse({
+      ok: true,
+      kvConnected: false,
+      totalCount: 0,
+      recent: [],
+    });
+  }
+
+  const raw = await env.VIBE_KV.get(VISITS_KV_KEY);
+  const data = parseVisitsData(raw);
+
+  return jsonResponse({
+    ok: true,
+    kvConnected: true,
+    totalCount: data.totalCount,
+    recent: data.recent,
+  });
+}
+
+async function handlePostCheckin(request: Request, env: Env): Promise<Response> {
+  let note = '';
+  try {
+    const contentType = request.headers.get('content-type') ?? '';
+    if (contentType.includes('application/json')) {
+      const body = (await request.json()) as Record<string, unknown> | null;
+      if (body && typeof body.note === 'string') {
+        note = body.note.trim().slice(0, 120);
+      }
+    }
+  } catch {
+    note = '';
+  }
+
+  const cf = (request as any).cf as Record<string, unknown> | undefined;
+  const device = detectDevice(request.headers.get('user-agent'));
+  const city = typeof cf?.city === 'string' && cf.city ? cf.city : 'Cloudflare Edge';
+  const country = typeof cf?.country === 'string' && cf.country ? cf.country : 'Global';
+  const colo = typeof cf?.colo === 'string' && cf.colo ? cf.colo : 'EDGE';
+
+  console.log('CHECKIN:', device, city, note || '(no note)');
+
+  const entry: CheckinEntry = {
+    id: crypto.randomUUID(),
+    device,
+    city,
+    country,
+    colo,
+    note,
+    timestamp: new Date().toISOString(),
+  };
+
+  if (!env.VIBE_KV) {
+    return jsonResponse({
+      ok: true,
+      kvConnected: false,
+      totalCount: 1,
+      recent: [entry],
+      entry,
+    });
+  }
+
+  const raw = await env.VIBE_KV.get(VISITS_KV_KEY);
+  const current = parseVisitsData(raw);
+  const updated: VisitsData = {
+    totalCount: current.totalCount + 1,
+    recent: [entry, ...current.recent].slice(0, 12),
+  };
+
+  await env.VIBE_KV.put(VISITS_KV_KEY, JSON.stringify(updated));
+
+  return jsonResponse({
+    ok: true,
+    kvConnected: true,
+    totalCount: updated.totalCount,
+    recent: updated.recent,
+    entry,
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -220,6 +353,20 @@ export default {
     if (url.pathname === '/api/idea') {
       if (request.method === 'POST') {
         return handleIdeaRequest(request);
+      }
+      return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405);
+    }
+
+    if (url.pathname === '/api/checkins') {
+      if (request.method === 'GET') {
+        return handleGetCheckins(env);
+      }
+      return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405);
+    }
+
+    if (url.pathname === '/api/checkin') {
+      if (request.method === 'POST') {
+        return handlePostCheckin(request, env);
       }
       return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405);
     }

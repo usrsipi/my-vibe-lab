@@ -13,10 +13,13 @@ import { HeroSection } from './components/HeroSection';
 import { Navbar } from './components/Navbar';
 import { AccentPreference, IdeaCategory } from './data/portfolioData';
 import {
+  CheckinsResponse,
   EdgeTelemetryResponse,
   IdeaApiResponse,
+  fetchCheckins,
   fetchEdgeTelemetry,
   generateBackendIdea,
+  postCheckin,
 } from './lib/api';
 
 const ACCENT_KEY = 'sv-accent-pref';
@@ -46,6 +49,11 @@ export default function App() {
   const [ideaCategory, setIdeaCategory] = useState<IdeaCategory>('SaaS');
   const [currentIdea, setCurrentIdea] = useState<IdeaApiResponse | null>(null);
   const [isGeneratingIdea, setIsGeneratingIdea] = useState(false);
+
+  // Cross-Device KV Check-Ins state
+  const [checkins, setCheckins] = useState<CheckinsResponse | null>(null);
+  const [isRefreshingCheckins, setIsRefreshingCheckins] = useState(false);
+  const [isSubmittingCheckin, setIsSubmittingCheckin] = useState(false);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-accent', accentPref);
@@ -90,12 +98,51 @@ export default function App() {
     [ideaCategory, currentIdea?.id]
   );
 
-  // Initial load for Edge Telemetry + Idea Forge
+  const handleRefreshCheckins = useCallback(async (showToast = false) => {
+    setIsRefreshingCheckins(true);
+    const data = await fetchCheckins();
+    setCheckins(data);
+    setIsRefreshingCheckins(false);
+
+    if (showToast) {
+      toast.success('Synced check-in activity', {
+        description: `${data.totalCount} total saved check-ins`,
+      });
+    }
+  }, []);
+
+  const handleSubmitCheckin = useCallback(async (note = '') => {
+    setIsSubmittingCheckin(true);
+    const data = await postCheckin(note);
+    setCheckins(data);
+    setIsSubmittingCheckin(false);
+
+    const latest = data.recent[0];
+    toast.success(
+      data.kvConnected ? 'Checked in to Cloudflare KV' : 'Checked in (Preview Fallback)',
+      {
+        description: latest
+          ? `${latest.device} · ${latest.city}, ${latest.country}`
+          : 'Entry saved',
+      }
+    );
+  }, []);
+
+  // Initial load for Edge Telemetry, Idea Forge, and KV Check-Ins
   useEffect(() => {
     void handlePingEdge(false);
     void handleGenerateIdea('SaaS', false);
+    void handleRefreshCheckins(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Auto-refresh cross-device check-ins every 10 seconds
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      void handleRefreshCheckins(false);
+    }, 10000);
+    return () => window.clearInterval(interval);
+  }, [handleRefreshCheckins]);
 
   // Global Cmd+K / Ctrl+K shortcut for Command Palette
   useEffect(() => {
@@ -136,6 +183,11 @@ export default function App() {
             onGenerateIdea={(cat) => handleGenerateIdea(cat, true)}
             accentPref={accentPref}
             onChangeAccent={setAccentPref}
+            checkins={checkins}
+            isRefreshingCheckins={isRefreshingCheckins}
+            isSubmittingCheckin={isSubmittingCheckin}
+            onRefreshCheckins={() => handleRefreshCheckins(true)}
+            onSubmitCheckin={handleSubmitCheckin}
           />
         </main>
 
@@ -146,6 +198,7 @@ export default function App() {
           onOpenChange={setCommandOpen}
           onPingEdge={() => handlePingEdge(true)}
           onForgeIdea={() => handleGenerateIdea(ideaCategory, true)}
+          onCheckInDevice={() => handleSubmitCheckin('Checked in via ⌘K')}
           onChangeAccent={setAccentPref}
         />
 
