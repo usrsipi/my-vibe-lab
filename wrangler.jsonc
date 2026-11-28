@@ -3,7 +3,10 @@
   "main": "./src/worker.ts",
   "compatibility_date": "2026-11-28",
   "observability": {
-    "enabled": true
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false
+    }
   },
   "kv_namespaces": [
     {

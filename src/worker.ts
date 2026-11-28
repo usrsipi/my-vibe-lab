@@ -6,6 +6,7 @@ interface Env {
     get: (key: string) => Promise<string | null>;
     put: (key: string, value: string) => Promise<void>;
   };
+  DISCORD_WEBHOOK_URL?: string;
 }
 
 type IdeaCategory = 'SaaS' | 'AI Tool' | 'Developer Utility';
@@ -299,8 +300,6 @@ async function handlePostCheckin(request: Request, env: Env): Promise<Response> 
   const country = typeof cf?.country === 'string' && cf.country ? cf.country : 'Global';
   const colo = typeof cf?.colo === 'string' && cf.colo ? cf.colo : 'EDGE';
 
-  console.log('CHECKIN:', device, city, note || '(no note)');
-
   const entry: CheckinEntry = {
     id: crypto.randomUUID(),
     device,
@@ -311,31 +310,64 @@ async function handlePostCheckin(request: Request, env: Env): Promise<Response> 
     timestamp: new Date().toISOString(),
   };
 
-  if (!env.VIBE_KV) {
-    return jsonResponse({
-      ok: true,
-      kvConnected: false,
-      totalCount: 1,
-      recent: [entry],
-      entry,
-    });
+  let kvConnected = false;
+  let totalCount = 1;
+  let recent: CheckinEntry[] = [entry];
+
+  if (env.VIBE_KV) {
+    kvConnected = true;
+    const raw = await env.VIBE_KV.get(VISITS_KV_KEY);
+    const current = parseVisitsData(raw);
+    const updated: VisitsData = {
+      totalCount: current.totalCount + 1,
+      recent: [entry, ...current.recent].slice(0, 12),
+    };
+    await env.VIBE_KV.put(VISITS_KV_KEY, JSON.stringify(updated));
+    totalCount = updated.totalCount;
+    recent = updated.recent;
   }
 
-  const raw = await env.VIBE_KV.get(VISITS_KV_KEY);
-  const current = parseVisitsData(raw);
-  const updated: VisitsData = {
-    totalCount: current.totalCount + 1,
-    recent: [entry, ...current.recent].slice(0, 12),
-  };
+  let discordSent = false;
+  if (env.DISCORD_WEBHOOK_URL) {
+    try {
+      const fields = [
+        { name: 'Device', value: device, inline: true },
+        { name: 'Location', value: `${city}, ${country} · ${colo}`, inline: true },
+        { name: 'Total Check-Ins', value: String(totalCount), inline: true },
+      ];
+      if (note) {
+        fields.push({ name: 'Visitor Note', value: note, inline: false });
+      }
 
-  await env.VIBE_KV.put(VISITS_KV_KEY, JSON.stringify(updated));
+      const discordResponse = await fetch(env.DISCORD_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          embeds: [
+            {
+              title: 'New Device Check-In',
+              color: 0x6366f1,
+              fields,
+              timestamp: entry.timestamp,
+            },
+          ],
+        }),
+      });
+      discordSent = discordResponse.ok;
+    } catch {
+      discordSent = false;
+    }
+  }
+
+  console.log('CHECKIN_SAVED', { device, city, discordSent });
 
   return jsonResponse({
     ok: true,
-    kvConnected: true,
-    totalCount: updated.totalCount,
-    recent: updated.recent,
+    kvConnected,
+    totalCount,
+    recent,
     entry,
+    discordNotified: discordSent,
   });
 }
 

@@ -118,14 +118,17 @@ export default function App() {
     setIsSubmittingCheckin(false);
 
     const latest = data.recent[0];
-    toast.success(
-      data.kvConnected ? 'Checked in to Cloudflare KV' : 'Checked in (Preview Fallback)',
-      {
-        description: latest
-          ? `${latest.device} · ${latest.city}, ${latest.country}`
-          : 'Entry saved',
-      }
-    );
+    const toastTitle = data.discordNotified
+      ? 'Checked in & Discord alert sent'
+      : data.kvConnected
+        ? 'Checked in to Cloudflare KV'
+        : 'Checked in (Preview Fallback)';
+
+    toast.success(toastTitle, {
+      description: latest
+        ? `${latest.device} · ${latest.city}, ${latest.country}`
+        : 'Entry saved',
+    });
   }, []);
 
   // Initial load for Edge Telemetry, Idea Forge, and KV Check-Ins
@@ -136,11 +139,13 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Auto-refresh cross-device check-ins every 10 seconds
+  // Auto-refresh cross-device check-ins every 60 seconds (skip when tab is hidden)
   useEffect(() => {
     const interval = window.setInterval(() => {
-      void handleRefreshCheckins(false);
-    }, 10000);
+      if (!document.hidden) {
+        void handleRefreshCheckins(false);
+      }
+    }, 60000);
     return () => window.clearInterval(interval);
   }, [handleRefreshCheckins]);
 

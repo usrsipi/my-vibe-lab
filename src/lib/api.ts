@@ -44,6 +44,7 @@ export interface CheckinsResponse {
   totalCount: number;
   recent: CheckinEntry[];
   mode: 'live' | 'preview';
+  discordNotified?: boolean;
 }
 
 const PREVIEW_CHECKINS_KEY = 'sv-preview-checkins';
@@ -240,6 +241,7 @@ export async function postCheckin(note?: string): Promise<CheckinsResponse> {
           totalCount: Number(data.totalCount ?? 0),
           recent: Array.isArray(data.recent) ? data.recent : [],
           mode: 'live',
+          discordNotified: Boolean(data.discordNotified),
         };
       }
     }
@@ -275,5 +277,6 @@ export async function postCheckin(note?: string): Promise<CheckinsResponse> {
     totalCount: updated.totalCount,
     recent: updated.recent,
     mode: 'preview',
+    discordNotified: false,
   };
 }

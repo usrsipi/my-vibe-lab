@@ -652,7 +652,7 @@ export function BentoShowcase({
                   Recent Cross-Device Activity
                 </h2>
                 <span className="font-mono text-[11px] text-zinc-500">
-                  Auto-sync · 10s
+                  Auto-sync · 60s
                 </span>
               </div>
 
