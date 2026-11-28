@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My Vibe Lab — Personal Creative Engineering Hub</title>
+    <meta
+      name="description"
+      content="A personal creative engineering hub featuring active experiments, tactile prototypes, live accent themes, and a project idea generator."
+    />
+    <meta property="og:title" content="My Vibe Lab — Personal Creative Engineering Hub" />
+    <meta
+      property="og:description"
+      content="A personal creative engineering hub featuring active experiments, tactile prototypes, live accent themes, and a project idea generator."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('vibe-lab-mode');
+          if (mode === 'dark' || (!mode && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+            document.documentElement.classList.add('dark');
+          }
+          var accent = localStorage.getItem('vibe-lab-accent');
+          if (accent === 'cyber-cyan' || accent === 'sunset-orange' || accent === 'neon-lime') {
+            document.documentElement.setAttribute('data-accent', accent);
+          } else {
+            document.documentElement.setAttribute('data-accent', 'cyber-cyan');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

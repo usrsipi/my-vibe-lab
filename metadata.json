@@ -1,0 +1,6 @@
+{
+  "name": "My Vibe Lab",
+  "description": "A personal creative engineering hub featuring active experiments, tactile prototypes, live accent themes, and a project idea generator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
