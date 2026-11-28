@@ -3,15 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>My Vibe Lab — Personal Creative Engineering Hub</title>
+    <title>Sipiliano Vahai — Creative Engineer &amp; Personal Lab</title>
     <meta
       name="description"
-      content="A personal creative engineering hub featuring active experiments, tactile prototypes, live accent themes, and a project idea generator."
+      content="Personal creative engineering hub of Sipiliano Vahai. Interactive Bento lab, tactile prototypes, live accent glows, and project idea command palette."
     />
-    <meta property="og:title" content="My Vibe Lab — Personal Creative Engineering Hub" />
+    <meta property="og:title" content="Sipiliano Vahai — Creative Engineer & Personal Lab" />
     <meta
       property="og:description"
-      content="A personal creative engineering hub featuring active experiments, tactile prototypes, live accent themes, and a project idea generator."
+      content="Personal creative engineering hub of Sipiliano Vahai. Interactive Bento lab, tactile prototypes, live accent glows, and project idea command palette."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -24,15 +24,21 @@
     <script>
       (function () {
         try {
-          var mode = localStorage.getItem('vibe-lab-mode');
-          if (mode === 'dark' || (!mode && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-            document.documentElement.classList.add('dark');
-          }
-          var accent = localStorage.getItem('vibe-lab-accent');
-          if (accent === 'cyber-cyan' || accent === 'sunset-orange' || accent === 'neon-lime') {
+          var surface = localStorage.getItem('sv-surface-mode');
+          document.documentElement.setAttribute(
+            'data-surface',
+            surface === 'void' ? 'void' : 'obsidian'
+          );
+          var accent = localStorage.getItem('sv-accent-theme');
+          if (
+            accent === 'vercel-white' ||
+            accent === 'linear-indigo' ||
+            accent === 'cyber-cyan' ||
+            accent === 'emerald'
+          ) {
             document.documentElement.setAttribute('data-accent', accent);
           } else {
-            document.documentElement.setAttribute('data-accent', 'cyber-cyan');
+            document.documentElement.setAttribute('data-accent', 'linear-indigo');
           }
         } catch (e) {}
       })();
