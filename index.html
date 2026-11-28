@@ -3,42 +3,32 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sipiliano Vahai — Creative Engineer &amp; Personal Lab</title>
+    <title>Sipiliano Vahai — Edge Systems &amp; Interface Engineering</title>
     <meta
       name="description"
-      content="Personal creative engineering hub of Sipiliano Vahai. Interactive Bento lab, tactile prototypes, live accent glows, and project idea command palette."
+      content="Personal engineering hub of Sipiliano Vahai. Live Cloudflare edge telemetry, structured idea forge API, featured experiments, and Command-K workspace."
     />
-    <meta property="og:title" content="Sipiliano Vahai — Creative Engineer & Personal Lab" />
+    <meta property="og:title" content="Sipiliano Vahai — Edge Systems & Interface Engineering" />
     <meta
       property="og:description"
-      content="Personal creative engineering hub of Sipiliano Vahai. Interactive Bento lab, tactile prototypes, live accent glows, and project idea command palette."
+      content="Personal engineering hub of Sipiliano Vahai. Live Cloudflare edge telemetry, structured idea forge API, featured experiments, and Command-K workspace."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
     <script>
       (function () {
         try {
-          var surface = localStorage.getItem('sv-surface-mode');
-          document.documentElement.setAttribute(
-            'data-surface',
-            surface === 'void' ? 'void' : 'obsidian'
-          );
-          var accent = localStorage.getItem('sv-accent-theme');
-          if (
-            accent === 'vercel-white' ||
-            accent === 'linear-indigo' ||
-            accent === 'cyber-cyan' ||
-            accent === 'emerald'
-          ) {
+          var accent = localStorage.getItem('sv-accent-pref');
+          if (accent === 'zinc' || accent === 'indigo' || accent === 'emerald') {
             document.documentElement.setAttribute('data-accent', accent);
           } else {
-            document.documentElement.setAttribute('data-accent', 'linear-indigo');
+            document.documentElement.setAttribute('data-accent', 'indigo');
           }
         } catch (e) {}
       })();

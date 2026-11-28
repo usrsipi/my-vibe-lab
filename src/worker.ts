@@ -1,0 +1,233 @@
+interface Env {
+  ASSETS: {
+    fetch: (req: Request) => Promise<Response>;
+  };
+}
+
+type IdeaCategory = 'SaaS' | 'AI Tool' | 'Developer Utility';
+
+interface IdeaTemplate {
+  id: string;
+  title: string;
+  summary: string;
+  stack: string[];
+  difficulty: 'Low · 1d' | 'Medium · 3d' | 'High · 1w';
+}
+
+const ALLOWED_CATEGORIES: readonly IdeaCategory[] = [
+  'SaaS',
+  'AI Tool',
+  'Developer Utility',
+];
+
+const IDEA_CATALOG: Record<IdeaCategory, IdeaTemplate[]> = {
+  SaaS: [
+    {
+      id: 'saas-101',
+      title: 'Edge Feature Flag & Rollout Ledger',
+      summary:
+        'Sub-millisecond flag evaluator served from Workers KV with deterministic percentage rollouts and immutable audit diffs.',
+      stack: ['Cloudflare Workers', 'Workers KV', 'React 19', 'TypeScript'],
+      difficulty: 'Medium · 3d',
+    },
+    {
+      id: 'saas-102',
+      title: 'Changelog-to-Release Digest Studio',
+      summary:
+        'Ingests merged pull request titles and ships a clean Linear-style public changelog with RSS and Slack webhook dispatch.',
+      stack: ['Workers', 'D1 SQLite', 'Tailwind CSS', 'Webhooks'],
+      difficulty: 'Medium · 3d',
+    },
+    {
+      id: 'saas-103',
+      title: 'Zero-Bloat Uptime & Colo Probe',
+      summary:
+        'Multi-region HTTP latency checker tracking TTFB percentiles across edge PoPs with crisp Sparkline incident timelines.',
+      stack: ['Workers Cron', 'Durable Objects', 'TypeScript', 'Chart Primitives'],
+      difficulty: 'High · 1w',
+    },
+    {
+      id: 'saas-104',
+      title: 'Minimalist Invoice & Retainer Portal',
+      summary:
+        'Single-URL client billing workspace with instant PDF print layout, time-block ledger, and zero-login signed links.',
+      stack: ['React', 'Web Crypto API', 'Workers', 'CSS Print'],
+      difficulty: 'Low · 1d',
+    },
+  ],
+  'AI Tool': [
+    {
+      id: 'ai-201',
+      title: 'Structured Prompt Diff & Eval Bench',
+      summary:
+        'Side-by-side schema validator comparing JSON outputs across prompt revisions with latency and token-cost tracking.',
+      stack: ['Workers AI', 'JSON Schema', 'React', 'JetBrains Mono'],
+      difficulty: 'Medium · 3d',
+    },
+    {
+      id: 'ai-202',
+      title: 'Semantic Docs Command Search',
+      summary:
+        'Cmd+K vector retrieval bar that indexes markdown repositories into compact embeddings for instant inline answers.',
+      stack: ['Vectorize', 'cmdk', 'Cloudflare Workers', 'MDX'],
+      difficulty: 'High · 1w',
+    },
+    {
+      id: 'ai-203',
+      title: 'Release Note Tone Normalizer',
+      summary:
+        'Transforms rough engineering commit messages into crisp, user-facing release notes aligned to a strict house style guide.',
+      stack: ['Edge Inference', 'TypeScript', 'Clipboard API', 'Sonner'],
+      difficulty: 'Low · 1d',
+    },
+    {
+      id: 'ai-204',
+      title: 'SQL Query Explainer & Index Advisor',
+      summary:
+        'Pastes EXPLAIN ANALYZE plans and highlights sequential scans with copyable composite index recommendations.',
+      stack: ['Workers', 'AST Parser', 'React', 'Tailwind CSS'],
+      difficulty: 'Medium · 3d',
+    },
+  ],
+  'Developer Utility': [
+    {
+      id: 'dev-301',
+      title: 'HTTP Header & TLS Inspector',
+      summary:
+        'Inspects live CORS, CSP, and Cache-Control directives from the nearest Cloudflare PoP with one-click fix snippets.',
+      stack: ['Cloudflare Workers', 'Fetch API', 'TypeScript', 'cmdk'],
+      difficulty: 'Low · 1d',
+    },
+    {
+      id: 'dev-302',
+      title: 'OKLCH Dark Surface Token Generator',
+      summary:
+        'Generates accessible obsidian and zinc surface steps with hairline border opacities and copyable Tailwind v4 CSS variables.',
+      stack: ['OKLCH Color Math', 'React', 'Tailwind v4', 'LocalStorage'],
+      difficulty: 'Low · 1d',
+    },
+    {
+      id: 'dev-303',
+      title: 'Webhook Payload Replay Tunnel',
+      summary:
+        'Captures incoming signed JSON webhooks at the edge and replays them cleanly against localhost with full header diffs.',
+      stack: ['Workers', 'Durable Objects', 'WebSockets', 'TypeScript'],
+      difficulty: 'High · 1w',
+    },
+    {
+      id: 'dev-304',
+      title: 'Cron Expression Visualizer & Next-Run Simulator',
+      summary:
+        'Parses 5-field Wrangler cron schedules and previews the next 20 UTC and local execution timestamps in tabular mono.',
+      stack: ['TypeScript', 'Intl.DateTimeFormat', 'React', 'Framer Motion'],
+      difficulty: 'Low · 1d',
+    },
+  ],
+};
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+function handleEdgeRequest(request: Request): Response {
+  const cf = (request as any).cf as Record<string, unknown> | undefined;
+
+  return jsonResponse({
+    ok: true,
+    colo: typeof cf?.colo === 'string' && cf.colo ? cf.colo : 'EDGE',
+    city: typeof cf?.city === 'string' && cf.city ? cf.city : 'Cloudflare Edge',
+    country: typeof cf?.country === 'string' && cf.country ? cf.country : 'Global',
+    timezone: typeof cf?.timezone === 'string' && cf.timezone ? cf.timezone : 'UTC',
+    protocol:
+      typeof cf?.httpProtocol === 'string' && cf.httpProtocol ? cf.httpProtocol : 'HTTP/2',
+    serverTime: new Date().toISOString(),
+    runtime: 'Cloudflare Workers',
+  });
+}
+
+async function handleIdeaRequest(request: Request): Promise<Response> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse(
+      { ok: false, error: 'Invalid JSON request body.' },
+      400
+    );
+  }
+
+  if (!body || typeof body !== 'object') {
+    return jsonResponse(
+      { ok: false, error: 'Request body must be a JSON object.' },
+      400
+    );
+  }
+
+  const rawCategory = (body as Record<string, unknown>).category;
+  const excludeId = (body as Record<string, unknown>).excludeId;
+
+  if (
+    typeof rawCategory !== 'string' ||
+    !ALLOWED_CATEGORIES.includes(rawCategory as IdeaCategory)
+  ) {
+    return jsonResponse(
+      {
+        ok: false,
+        error: `Invalid category. Expected one of: ${ALLOWED_CATEGORIES.join(', ')}.`,
+      },
+      400
+    );
+  }
+
+  const category = rawCategory as IdeaCategory;
+  const pool = IDEA_CATALOG[category];
+  const filtered =
+    typeof excludeId === 'string'
+      ? pool.filter((item) => item.id !== excludeId)
+      : pool;
+  const candidates = filtered.length > 0 ? filtered : pool;
+  const selected = candidates[Math.floor(Math.random() * candidates.length)];
+
+  return jsonResponse({
+    ok: true,
+    id: selected.id,
+    category,
+    title: selected.title,
+    summary: selected.summary,
+    stack: selected.stack,
+    difficulty: selected.difficulty,
+    generatedAt: new Date().toISOString(),
+  });
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (url.pathname === '/api/edge') {
+      if (request.method === 'GET') {
+        return handleEdgeRequest(request);
+      }
+      return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405);
+    }
+
+    if (url.pathname === '/api/idea') {
+      if (request.method === 'POST') {
+        return handleIdeaRequest(request);
+      }
+      return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405);
+    }
+
+    if (url.pathname.startsWith('/api/')) {
+      return jsonResponse({ ok: false, error: 'API endpoint not found.' }, 404);
+    }
+
+    return env.ASSETS.fetch(request);
+  },
+};

@@ -1,0 +1,578 @@
+import { useEffect, useState } from 'react';
+import {
+  Activity,
+  ArrowUpRight,
+  Check,
+  Copy,
+  ExternalLink,
+  Loader2,
+  Send,
+  X,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { toast } from 'sonner';
+import {
+  ACCENT_OPTIONS,
+  AccentPreference,
+  FEATURED_EXPERIMENTS,
+  FeaturedExperiment,
+  IDEA_CATEGORIES,
+  IdeaCategory,
+  PROFILE_LINKS,
+  STACK_ITEMS,
+} from '../data/portfolioData';
+import { EdgeTelemetryResponse, IdeaApiResponse } from '../lib/api';
+import { cn } from '../lib/utils';
+
+interface BentoShowcaseProps {
+  edgeStatus: EdgeTelemetryResponse | null;
+  pingHistory: number[];
+  isPinging: boolean;
+  onPingEdge: () => Promise<void>;
+  ideaCategory: IdeaCategory;
+  onSelectIdeaCategory: (cat: IdeaCategory) => void;
+  currentIdea: IdeaApiResponse | null;
+  isGeneratingIdea: boolean;
+  onGenerateIdea: (cat?: IdeaCategory) => Promise<void>;
+  accentPref: AccentPreference;
+  onChangeAccent: (pref: AccentPreference) => void;
+}
+
+export function BentoShowcase({
+  edgeStatus,
+  pingHistory,
+  isPinging,
+  onPingEdge,
+  ideaCategory,
+  onSelectIdeaCategory,
+  currentIdea,
+  isGeneratingIdea,
+  onGenerateIdea,
+  accentPref,
+  onChangeAccent,
+}: BentoShowcaseProps) {
+  const [selectedExperiment, setSelectedExperiment] =
+    useState<FeaturedExperiment | null>(null);
+  const [copiedEmail, setCopiedEmail] = useState(false);
+
+  useEffect(() => {
+    if (!selectedExperiment) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedExperiment(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedExperiment]);
+
+  const maxPing = Math.max(40, ...pingHistory);
+
+  const handleCopySpec = async () => {
+    if (!currentIdea) return;
+    const text = `[${currentIdea.id}] ${currentIdea.title} (${currentIdea.category} · ${currentIdea.difficulty})\n${currentIdea.summary}\nStack: ${currentIdea.stack.join(', ')}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success('Copied spec to clipboard', {
+        description: currentIdea.title,
+      });
+    } catch {
+      toast.error('Unable to access clipboard');
+    }
+  };
+
+  const handleCopyLink = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedEmail(true);
+      toast.success(`${label} copied`, { description: value });
+      window.setTimeout(() => setCopiedEmail(false), 1800);
+    } catch {
+      toast.error('Unable to access clipboard');
+    }
+  };
+
+  const handleIdeaSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void onGenerateIdea(ideaCategory);
+  };
+
+  return (
+    <section
+      id="bento-grid"
+      aria-label="Engineering Workbench"
+      className="mx-auto max-w-5xl px-4 pb-20 sm:px-6"
+    >
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* Card 1 (Wide): Live Edge Telemetry */}
+        <div
+          id="edge-telemetry"
+          className="lg:col-span-7 flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#111113] p-5 sm:p-6"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: 'var(--accent-dot)' }}
+                />
+                <span className="font-mono text-[11px] uppercase tracking-wider text-[#A1A1AA]">
+                  Live Edge Telemetry · GET /api/edge
+                </span>
+              </div>
+              <h2 className="mt-1.5 text-lg font-semibold tracking-tight text-[#FAFAFA]">
+                {edgeStatus
+                  ? `${edgeStatus.colo} · ${edgeStatus.city}, ${edgeStatus.country}`
+                  : 'Resolving nearest edge node…'}
+              </h2>
+            </div>
+
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.97 }}
+              disabled={isPinging}
+              onClick={() => void onPingEdge()}
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/[0.1] bg-[#09090B] px-3 text-xs font-medium text-[#FAFAFA] transition-colors hover:border-white/[0.2] hover:bg-white/[0.04] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)]"
+            >
+              {isPinging ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#A1A1AA]" aria-hidden="true" />
+              ) : (
+                <Activity className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
+              )}
+              <span>Ping Edge API</span>
+            </motion.button>
+          </div>
+
+          {/* Telemetry Readout Grid */}
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-white/[0.06] bg-[#09090B] p-3">
+              <p className="font-mono text-[10px] text-[#A1A1AA]">COLO</p>
+              <p className="mt-1 font-mono text-sm font-medium tabular-nums text-[#FAFAFA]">
+                {edgeStatus?.colo ?? '—'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/[0.06] bg-[#09090B] p-3">
+              <p className="font-mono text-[10px] text-[#A1A1AA]">LATENCY</p>
+              <p className="mt-1 font-mono text-sm font-medium tabular-nums text-[#FAFAFA]">
+                {edgeStatus ? `${edgeStatus.latencyMs}ms` : '—'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/[0.06] bg-[#09090B] p-3">
+              <p className="font-mono text-[10px] text-[#A1A1AA]">PROTOCOL</p>
+              <p className="mt-1 font-mono text-sm font-medium text-[#FAFAFA]">
+                {edgeStatus?.protocol ?? '—'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/[0.06] bg-[#09090B] p-3">
+              <p className="font-mono text-[10px] text-[#A1A1AA]">TIMEZONE</p>
+              <p className="mt-1 truncate font-mono text-xs font-medium text-[#FAFAFA]">
+                {edgeStatus?.timezone ?? '—'}
+              </p>
+            </div>
+          </div>
+
+          {/* Sparkline / Latency Bar History + Runtime Footer */}
+          <div className="mt-5 flex flex-col gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <p className="font-mono text-[11px] text-[#A1A1AA]">
+                Runtime:{' '}
+                <span className="text-[#FAFAFA]">
+                  {edgeStatus?.runtime ?? 'Checking endpoint…'}
+                </span>
+              </p>
+              <p className="font-mono text-[11px] tabular-nums text-zinc-500">
+                {edgeStatus
+                  ? `Server Time: ${new Date(edgeStatus.serverTime).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                    })}`
+                  : 'Awaiting response'}
+              </p>
+            </div>
+
+            {/* Latency Sparkline Bars */}
+            <div
+              aria-label="Recent edge ping latency bars"
+              className="flex h-10 items-end gap-1.5 rounded-lg border border-white/[0.06] bg-[#09090B] px-2.5 py-1.5"
+            >
+              {Array.from({ length: 10 }).map((_, idx) => {
+                const offset = idx - (10 - pingHistory.length);
+                const val = offset >= 0 ? pingHistory[offset] : null;
+                const heightPct =
+                  val !== null ? Math.max(18, Math.min(100, (val / maxPing) * 100)) : 14;
+                const isLatest = offset === pingHistory.length - 1;
+                return (
+                  <div
+                    key={idx}
+                    title={val !== null ? `${val}ms` : 'No sample'}
+                    className="w-2 rounded-xs transition-all duration-200"
+                    style={{
+                      height: `${heightPct}%`,
+                      backgroundColor:
+                        val === null
+                          ? 'rgba(255,255,255,0.08)'
+                          : isLatest
+                            ? 'var(--accent-dot)'
+                            : 'rgba(255,255,255,0.28)',
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Card 2: Featured Work / Experiments (Linear Issue Rows) */}
+        <div
+          id="experiments"
+          className="lg:col-span-5 flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#111113] p-5 sm:p-6"
+        >
+          <div className="flex items-center justify-between gap-2 pb-4 border-b border-white/[0.08]">
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[#A1A1AA]">
+                Featured Work
+              </p>
+              <h2 className="mt-1 text-lg font-semibold tracking-tight text-[#FAFAFA]">
+                Experiments &amp; Systems
+              </h2>
+            </div>
+            <span className="font-mono text-xs tabular-nums text-[#A1A1AA]">
+              0{FEATURED_EXPERIMENTS.length}
+            </span>
+          </div>
+
+          <div className="divide-y divide-white/[0.06] my-1">
+            {FEATURED_EXPERIMENTS.map((exp) => (
+              <button
+                key={exp.id}
+                type="button"
+                onClick={() => setSelectedExperiment(exp)}
+                className="group flex w-full items-center justify-between gap-3 py-3 px-2 -mx-2 rounded-lg text-left transition-colors hover:bg-white/[0.03] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)]"
+              >
+                <div className="min-w-0 flex items-center gap-3">
+                  <span className="font-mono text-[11px] text-zinc-500 shrink-0">
+                    {exp.key}
+                  </span>
+                  <span className="truncate text-sm font-medium text-[#FAFAFA] group-hover:text-white">
+                    {exp.title}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <span className="hidden sm:inline font-mono text-[11px] text-[#A1A1AA]">
+                    {exp.tag}
+                  </span>
+                  <span className="font-mono text-[11px] tabular-nums text-zinc-500">
+                    {exp.year}
+                  </span>
+                  <ArrowUpRight
+                    className="h-3.5 w-3.5 text-zinc-500 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#FAFAFA]"
+                    aria-hidden="true"
+                  />
+                </div>
+              </button>
+            ))}
+          </div>
+
+          <p className="pt-3 border-t border-white/[0.08] font-mono text-[11px] text-zinc-500">
+            Select any row to inspect architecture notes.
+          </p>
+        </div>
+
+        {/* Card 3: Interactive Backend Idea Forge (POST /api/idea) */}
+        <div
+          id="idea-forge"
+          className="lg:col-span-7 flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#111113] p-5 sm:p-6"
+        >
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[#A1A1AA]">
+                Backend Idea Forge · POST /api/idea
+              </p>
+              <h2 className="mt-1 text-lg font-semibold tracking-tight text-[#FAFAFA]">
+                Generate Structured Project Spec
+              </h2>
+            </div>
+
+            <form onSubmit={handleIdeaSubmit} className="flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={isGeneratingIdea}
+                className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#FAFAFA] px-3.5 text-xs font-medium text-[#09090B] transition-colors hover:bg-zinc-200 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)]"
+              >
+                {isGeneratingIdea ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>{isGeneratingIdea ? 'Generating…' : 'Generate Spec'}</span>
+              </button>
+            </form>
+          </div>
+
+          {/* Category Pills */}
+          <div
+            role="radiogroup"
+            aria-label="Select idea category"
+            className="mt-4 flex flex-wrap items-center gap-2"
+          >
+            {IDEA_CATEGORIES.map((category) => {
+              const active = ideaCategory === category;
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => onSelectIdeaCategory(category)}
+                  className={cn(
+                    'h-8 rounded-lg border px-3 font-mono text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)]',
+                    active
+                      ? 'border-[var(--accent-soft-border)] bg-[var(--accent-soft-bg)] text-[#FAFAFA]'
+                      : 'border-white/[0.08] bg-[#09090B] text-[#A1A1AA] hover:border-white/[0.16] hover:text-[#FAFAFA]'
+                  )}
+                >
+                  {category}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Structured Spec Response Panel */}
+          <div className="mt-5 rounded-xl border border-white/[0.08] bg-[#09090B] p-4 sm:p-5">
+            <AnimatePresence mode="wait">
+              {currentIdea ? (
+                <motion.div
+                  key={`${currentIdea.id}-${currentIdea.generatedAt}`}
+                  layout
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                  className="space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-mono text-[11px] text-[#A1A1AA]">
+                      <span className="text-[var(--accent-text)]">{currentIdea.id}</span>
+                      <span>·</span>
+                      <span>{currentIdea.category}</span>
+                      <span>·</span>
+                      <span>Complexity: {currentIdea.difficulty}</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleCopySpec}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#111113] px-2 font-mono text-[11px] text-[#A1A1AA] transition-colors hover:border-white/[0.18] hover:text-[#FAFAFA] cursor-pointer"
+                    >
+                      <Copy className="h-3 w-3" aria-hidden="true" />
+                      <span>Copy</span>
+                    </button>
+                  </div>
+
+                  <h3 className="text-base font-semibold tracking-tight text-[#FAFAFA]">
+                    {currentIdea.title}
+                  </h3>
+
+                  <p className="text-sm leading-relaxed text-[#A1A1AA]">
+                    {currentIdea.summary}
+                  </p>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3 font-mono text-[11px] text-zinc-500">
+                    <span>{currentIdea.stack.join(' · ')}</span>
+                    <span>
+                      {currentIdea.mode === 'live' ? 'Worker API' : 'Preview Fallback'}
+                    </span>
+                  </div>
+                </motion.div>
+              ) : (
+                <p className="font-mono text-xs text-[#A1A1AA]">
+                  Loading spec from /api/idea…
+                </p>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+
+        {/* Card 4: Stack & Links + Accent Preference */}
+        <div
+          id="stack-links"
+          className="lg:col-span-5 flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#111113] p-5 sm:p-6"
+        >
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-wider text-[#A1A1AA]">
+              Stack &amp; Links
+            </p>
+            <h2 className="mt-1 text-lg font-semibold tracking-tight text-[#FAFAFA]">
+              Core Toolkit
+            </h2>
+
+            <div className="mt-4 divide-y divide-white/[0.06]">
+              {STACK_ITEMS.map((item) => (
+                <div
+                  key={item.name}
+                  className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                >
+                  <span className="font-medium text-[#FAFAFA]">{item.name}</span>
+                  <span className="font-mono text-[11px] text-[#A1A1AA]">{item.detail}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Minimalist Links */}
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {PROFILE_LINKS.map((link) =>
+                link.copyValue ? (
+                  <button
+                    key={link.label}
+                    type="button"
+                    onClick={() => void handleCopyLink(link.copyValue!, link.label)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#09090B] px-3 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-white/[0.16] hover:text-[#FAFAFA] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)]"
+                  >
+                    {copiedEmail ? (
+                      <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    <span>{link.label}</span>
+                  </button>
+                ) : (
+                  <a
+                    key={link.label}
+                    href={link.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#09090B] px-3 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-white/[0.16] hover:text-[#FAFAFA] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)]"
+                  >
+                    <span>{link.label}</span>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                )
+              )}
+            </div>
+          </div>
+
+          {/* Subtle Accent Preference (Focus Rings & Status Dot) */}
+          <div className="mt-5 border-t border-white/[0.08] pt-4">
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-mono text-[11px] text-[#A1A1AA]">
+                Accent Preference
+              </span>
+              <div
+                role="radiogroup"
+                aria-label="Accent preference"
+                className="flex items-center gap-1.5"
+              >
+                {ACCENT_OPTIONS.map((opt) => {
+                  const active = accentPref === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => onChangeAccent(opt.id)}
+                      className={cn(
+                        'inline-flex h-7 items-center gap-1.5 rounded-md border px-2 font-mono text-[11px] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)]',
+                        active
+                          ? 'border-[var(--accent-soft-border)] bg-[var(--accent-soft-bg)] text-[#FAFAFA]'
+                          : 'border-white/[0.08] bg-[#09090B] text-[#A1A1AA] hover:text-[#FAFAFA]'
+                      )}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: opt.swatch }}
+                      />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Experiment Detail Modal */}
+      <AnimatePresence>
+        {selectedExperiment && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="exp-modal-title"
+            onClick={() => setSelectedExperiment(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.98, y: 6 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.98, y: 6 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg rounded-2xl border border-white/[0.1] bg-[#111113] p-6 shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="font-mono text-xs text-[#A1A1AA]">
+                    {selectedExperiment.key} · {selectedExperiment.tag} ·{' '}
+                    {selectedExperiment.year}
+                  </p>
+                  <h3
+                    id="exp-modal-title"
+                    className="mt-1.5 text-xl font-semibold tracking-tight text-[#FAFAFA]"
+                  >
+                    {selectedExperiment.title}
+                  </h3>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedExperiment(null)}
+                  aria-label="Close experiment preview"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-[#09090B] text-[#A1A1AA] transition-colors hover:text-[#FAFAFA] cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              <p className="mt-4 text-sm leading-relaxed text-[#A1A1AA]">
+                {selectedExperiment.summary}
+              </p>
+
+              <div className="mt-4 rounded-xl border border-white/[0.06] bg-[#09090B] p-4">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                  Implementation Note
+                </p>
+                <p className="mt-1.5 text-sm leading-relaxed text-zinc-300">
+                  {selectedExperiment.notes}
+                </p>
+              </div>
+
+              <div className="mt-5 flex items-center justify-between border-t border-white/[0.08] pt-4 font-mono text-xs text-[#A1A1AA]">
+                <span>{selectedExperiment.stack.join(' · ')}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.success(`Copied ${selectedExperiment.key} summary`);
+                    void navigator.clipboard?.writeText(
+                      `${selectedExperiment.key} — ${selectedExperiment.title}: ${selectedExperiment.summary}`
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 text-[#FAFAFA] hover:underline cursor-pointer"
+                >
+                  <Copy className="h-3 w-3" aria-hidden="true" />
+                  <span>Copy</span>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </section>
+  );
+}

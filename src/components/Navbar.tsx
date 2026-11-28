@@ -1,82 +1,61 @@
-import { Contrast } from 'lucide-react';
-import { motion } from 'motion/react';
-import { SurfaceMode } from '../data/hubData';
+import { Search } from 'lucide-react';
+import { PROFILE } from '../data/portfolioData';
+import { EdgeTelemetryResponse } from '../lib/api';
 
 interface NavbarProps {
-  surfaceMode: SurfaceMode;
-  onToggleSurfaceMode: () => void;
+  edgeStatus: EdgeTelemetryResponse | null;
+  onOpenCommandPalette: () => void;
 }
 
-export function Navbar({ surfaceMode, onToggleSurfaceMode }: NavbarProps) {
+export function Navbar({ edgeStatus, onOpenCommandPalette }: NavbarProps) {
+  const edgeLabel = edgeStatus
+    ? `${edgeStatus.mode === 'live' ? 'EDGE' : 'PREVIEW'} · ${edgeStatus.colo} · ${edgeStatus.latencyMs}ms`
+    : 'EDGE · CONNECTING';
+
   return (
-    <div className="sticky top-0 z-50 w-full px-3 pt-3 sm:px-6 lg:px-8">
-      <header className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 rounded-2xl border border-white/10 bg-zinc-950/75 px-3.5 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.45)] sm:px-5">
-        {/* Brand: SV Monogram + Sipiliano Vahai */}
+    <header className="sticky top-0 z-40 w-full border-b border-white/[0.08] bg-[#09090B]/85 backdrop-blur-md">
+      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
+        {/* Left: SV Monogram + Sipiliano Vahai */}
         <a
           href="#top"
-          className="flex items-center gap-2.5 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent-solid)]"
+          className="flex items-center gap-2.5 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent-ring)]"
         >
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/[0.06] font-display text-xs font-bold tracking-tight text-white shadow-inner">
-            SV
+          <span className="flex h-7 w-7 items-center justify-center rounded-md border border-white/[0.12] bg-[#111113] font-mono text-[11px] font-semibold text-[#FAFAFA]">
+            {PROFILE.monogram}
           </span>
-          <span className="font-display text-sm sm:text-base font-semibold tracking-tight text-white">
-            Sipiliano Vahai
+          <span className="text-sm font-semibold tracking-tight text-[#FAFAFA]">
+            {PROFILE.name}
           </span>
         </a>
 
-        {/* Quick Section Links */}
-        <nav
-          aria-label="Primary navigation"
-          className="hidden md:flex items-center gap-6 text-xs lg:text-sm font-medium text-zinc-400"
-        >
-          <a
-            href="#now-building"
-            className="whitespace-nowrap shrink-0 py-1 transition-colors hover:text-white"
-          >
-            Now Building
-          </a>
-          <a
-            href="#idea-command"
-            className="whitespace-nowrap shrink-0 py-1 transition-colors hover:text-white"
-          >
-            ⌘K Idea Lab
-          </a>
-          <a
-            href="#builds"
-            className="whitespace-nowrap shrink-0 py-1 transition-colors hover:text-white"
-          >
-            Showcase
-          </a>
-          <a
-            href="#stack-dock"
-            className="whitespace-nowrap shrink-0 py-1 transition-colors hover:text-white"
-          >
-            Stack
-          </a>
-        </nav>
-
-        {/* Status Pill & Surface Depth Toggle */}
+        {/* Right: ⌘K Trigger + Live Edge Status Pill */}
         <div className="flex items-center gap-2.5 shrink-0">
-          <div className="hidden sm:inline-flex items-center gap-2 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300 whitespace-nowrap shrink-0">
-            <span className="relative flex h-2 w-2" aria-hidden="true">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
-            </span>
-            <span>Available / Building</span>
-          </div>
-
-          <motion.button
+          <button
             type="button"
-            whileTap={{ scale: 0.96 }}
-            onClick={onToggleSurfaceMode}
-            aria-label={`Switch surface contrast (currently ${surfaceMode === 'obsidian' ? 'Obsidian' : 'Void Black'})`}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.1] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-solid)]"
+            onClick={onOpenCommandPalette}
+            className="inline-flex h-8 items-center gap-2 rounded-lg border border-white/[0.08] bg-[#111113] px-2.5 text-xs text-[#A1A1AA] transition-colors hover:border-white/[0.16] hover:text-[#FAFAFA] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)]"
           >
-            <Contrast className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
-            <span>{surfaceMode === 'obsidian' ? 'Obsidian' : 'Void'}</span>
-          </motion.button>
+            <Search className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Search / Actions</span>
+            <kbd className="rounded border border-white/[0.1] bg-[#09090B] px-1.5 py-0.5 font-mono text-[10px] text-[#A1A1AA]">
+              ⌘K
+            </kbd>
+          </button>
+
+          <a
+            href="#edge-telemetry"
+            className="inline-flex h-8 items-center gap-2 rounded-full border border-white/[0.08] bg-[#111113] px-2.5 font-mono text-[11px] tabular-nums text-[#A1A1AA] transition-colors hover:border-white/[0.16] hover:text-[#FAFAFA] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)]"
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${
+                edgeStatus ? 'bg-emerald-400' : 'bg-zinc-500'
+              }`}
+            />
+            <span>{edgeLabel}</span>
+          </a>
         </div>
-      </header>
-    </div>
+      </div>
+    </header>
   );
 }

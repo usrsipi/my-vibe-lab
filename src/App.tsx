@@ -3,145 +3,164 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useRef, useState } from 'react';
-import { MotionConfig } from 'motion/react';
-import { BentoGrid } from './components/BentoGrid';
+import { useCallback, useEffect, useState } from 'react';
+import { MotionConfig } from 'framer-motion';
+import { Toaster, toast } from 'sonner';
+import { BentoShowcase } from './components/BentoShowcase';
+import { CommandPalette } from './components/CommandPalette';
 import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';
 import { Navbar } from './components/Navbar';
-import { AccentThemeId, SurfaceMode } from './data/hubData';
+import { AccentPreference, IdeaCategory } from './data/portfolioData';
+import {
+  EdgeTelemetryResponse,
+  IdeaApiResponse,
+  fetchEdgeTelemetry,
+  generateBackendIdea,
+} from './lib/api';
 
-const SURFACE_STORAGE_KEY = 'sv-surface-mode';
-const ACCENT_STORAGE_KEY = 'sv-accent-theme';
+const ACCENT_KEY = 'sv-accent-pref';
 
-function getInitialSurface(): SurfaceMode {
+function getInitialAccent(): AccentPreference {
   try {
-    const saved = localStorage.getItem(SURFACE_STORAGE_KEY);
-    if (saved === 'obsidian' || saved === 'void') {
+    const saved = localStorage.getItem(ACCENT_KEY);
+    if (saved === 'zinc' || saved === 'indigo' || saved === 'emerald') {
       return saved;
     }
   } catch {
-    // Ignore storage access errors
+    // Ignore storage errors
   }
-  return 'obsidian';
-}
-
-function getInitialAccent(): AccentThemeId {
-  try {
-    const saved = localStorage.getItem(ACCENT_STORAGE_KEY);
-    if (
-      saved === 'vercel-white' ||
-      saved === 'linear-indigo' ||
-      saved === 'cyber-cyan' ||
-      saved === 'emerald'
-    ) {
-      return saved;
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-  return 'linear-indigo';
+  return 'indigo';
 }
 
 export default function App() {
-  const [surfaceMode, setSurfaceMode] = useState<SurfaceMode>(getInitialSurface);
-  const [accentTheme, setAccentTheme] = useState<AccentThemeId>(getInitialAccent);
-  const [commandTriggerTick, setCommandTriggerTick] = useState(0);
-  const commandCardRef = useRef<HTMLDivElement | null>(null);
+  const [accentPref, setAccentPref] = useState<AccentPreference>(getInitialAccent);
+  const [commandOpen, setCommandOpen] = useState(false);
+
+  // Live Edge Telemetry state
+  const [edgeStatus, setEdgeStatus] = useState<EdgeTelemetryResponse | null>(null);
+  const [pingHistory, setPingHistory] = useState<number[]>([]);
+  const [isPinging, setIsPinging] = useState(false);
+
+  // Backend Idea Forge state
+  const [ideaCategory, setIdeaCategory] = useState<IdeaCategory>('SaaS');
+  const [currentIdea, setCurrentIdea] = useState<IdeaApiResponse | null>(null);
+  const [isGeneratingIdea, setIsGeneratingIdea] = useState(false);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-surface', surfaceMode);
+    document.documentElement.setAttribute('data-accent', accentPref);
     try {
-      localStorage.setItem(SURFACE_STORAGE_KEY, surfaceMode);
+      localStorage.setItem(ACCENT_KEY, accentPref);
     } catch {
-      // Ignore storage access errors
+      // Ignore storage errors
     }
-  }, [surfaceMode]);
+  }, [accentPref]);
 
+  const handlePingEdge = useCallback(async (showToast = true) => {
+    setIsPinging(true);
+    const result = await fetchEdgeTelemetry();
+    setEdgeStatus(result);
+    setPingHistory((prev) => [...prev.slice(-9), result.latencyMs]);
+    setIsPinging(false);
+
+    if (showToast) {
+      toast.success(
+        `${result.mode === 'live' ? 'Edge Connected' : 'Preview Fallback'} · ${result.colo}`,
+        {
+          description: `${result.city}, ${result.country} · ${result.latencyMs}ms`,
+        }
+      );
+    }
+  }, []);
+
+  const handleGenerateIdea = useCallback(
+    async (categoryOverride?: IdeaCategory, showToast = false) => {
+      const targetCategory = categoryOverride ?? ideaCategory;
+      setIsGeneratingIdea(true);
+      const spec = await generateBackendIdea(targetCategory, currentIdea?.id);
+      setCurrentIdea(spec);
+      setIsGeneratingIdea(false);
+
+      if (showToast) {
+        toast.success(`Generated ${targetCategory} spec`, {
+          description: spec.title,
+        });
+      }
+    },
+    [ideaCategory, currentIdea?.id]
+  );
+
+  // Initial load for Edge Telemetry + Idea Forge
   useEffect(() => {
-    document.documentElement.setAttribute('data-accent', accentTheme);
-    try {
-      localStorage.setItem(ACCENT_STORAGE_KEY, accentTheme);
-    } catch {
-      // Ignore storage access errors
-    }
-  }, [accentTheme]);
+    void handlePingEdge(false);
+    void handleGenerateIdea('SaaS', false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  // Global Cmd+K / Ctrl+K shortcut for Idea Generator card
+  // Global Cmd+K / Ctrl+K shortcut for Command Palette
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        commandCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        setCommandTriggerTick((t) => t + 1);
+        setCommandOpen((open) => !open);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const handleToggleSurfaceMode = () => {
-    setSurfaceMode((prev) => (prev === 'obsidian' ? 'void' : 'obsidian'));
-  };
-
-  const handleOpenCommandLab = () => {
-    commandCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    setCommandTriggerTick((t) => t + 1);
-  };
-
-  const handleResetPreferences = () => {
-    setSurfaceMode('obsidian');
-    setAccentTheme('linear-indigo');
-    try {
-      localStorage.removeItem(SURFACE_STORAGE_KEY);
-      localStorage.removeItem(ACCENT_STORAGE_KEY);
-    } catch {
-      // Ignore storage access errors
-    }
+  const handleSelectCategory = (cat: IdeaCategory) => {
+    setIdeaCategory(cat);
+    void handleGenerateIdea(cat, false);
   };
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative min-h-screen flex flex-col overflow-x-clip bg-[var(--bg-canvas)] text-white selection:bg-[var(--accent-solid)] selection:text-[var(--accent-on-solid)]">
-        {/* Atmospheric Architectural Dot Grid & Hero Radial Spotlight */}
-        <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-          <div
-            className="absolute inset-0 opacity-[0.22]"
-            style={{
-              backgroundImage:
-                'radial-gradient(rgba(255,255,255,0.14) 1px, transparent 1px)',
-              backgroundSize: '24px 24px',
-              maskImage:
-                'radial-gradient(ellipse 80% 60% at 50% 0%, #000 50%, transparent 100%)',
-              WebkitMaskImage:
-                'radial-gradient(ellipse 80% 60% at 50% 0%, #000 50%, transparent 100%)',
-            }}
-          />
-          <div
-            className="absolute -top-44 left-1/2 h-[540px] w-[960px] -translate-x-1/2 rounded-full blur-[120px] transition-colors duration-500"
-            style={{
-              background:
-                'radial-gradient(circle at 50% 40%, var(--accent-hero-glow), var(--accent-hero-glow-secondary) 45%, transparent 75%)',
-            }}
-          />
-        </div>
+      <div className="min-h-screen flex flex-col bg-[#09090B] text-[#FAFAFA] selection:bg-white selection:text-[#09090B]">
+        <Navbar
+          edgeStatus={edgeStatus}
+          onOpenCommandPalette={() => setCommandOpen(true)}
+        />
 
-        <div className="relative z-10 flex min-h-screen flex-col">
-          <Navbar
-            surfaceMode={surfaceMode}
-            onToggleSurfaceMode={handleToggleSurfaceMode}
+        <main className="flex-1">
+          <HeroSection onOpenCommandPalette={() => setCommandOpen(true)} />
+          <BentoShowcase
+            edgeStatus={edgeStatus}
+            pingHistory={pingHistory}
+            isPinging={isPinging}
+            onPingEdge={() => handlePingEdge(true)}
+            ideaCategory={ideaCategory}
+            onSelectIdeaCategory={handleSelectCategory}
+            currentIdea={currentIdea}
+            isGeneratingIdea={isGeneratingIdea}
+            onGenerateIdea={(cat) => handleGenerateIdea(cat, true)}
+            accentPref={accentPref}
+            onChangeAccent={setAccentPref}
           />
-          <main className="flex-1">
-            <HeroSection onOpenCommandLab={handleOpenCommandLab} />
-            <BentoGrid
-              accentTheme={accentTheme}
-              onSelectAccentTheme={setAccentTheme}
-              commandTriggerTick={commandTriggerTick}
-              commandCardRef={commandCardRef}
-            />
-          </main>
-          <Footer onResetPreferences={handleResetPreferences} />
-        </div>
+        </main>
+
+        <Footer />
+
+        <CommandPalette
+          open={commandOpen}
+          onOpenChange={setCommandOpen}
+          onPingEdge={() => handlePingEdge(true)}
+          onForgeIdea={() => handleGenerateIdea(ideaCategory, true)}
+          onChangeAccent={setAccentPref}
+        />
+
+        <Toaster
+          position="bottom-right"
+          theme="dark"
+          toastOptions={{
+            style: {
+              background: '#111113',
+              border: '1px solid rgba(255,255,255,0.1)',
+              color: '#FAFAFA',
+              fontSize: '13px',
+            },
+          }}
+        />
       </div>
     </MotionConfig>
   );
