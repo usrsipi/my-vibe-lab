@@ -4,36 +4,53 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MotionConfig } from 'framer-motion';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { Toaster, toast } from 'sonner';
+import { BeatSequencerCard } from './components/BeatSequencerCard';
 import { CheckinCard } from './components/CheckinCard';
 import { CommandPalette } from './components/CommandPalette';
 import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';
 import { Navbar } from './components/Navbar';
 import { PixelCanvasCard } from './components/PixelCanvasCard';
+import { ReactionDuelCard } from './components/ReactionDuelCard';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   CheckinsResponse,
+  ReactionScoreEntry,
   WeatherResponse,
   clearPixelCanvas,
   createEmptyCanvas,
   deleteCheckins,
+  deleteReactionScores,
+  detectClientDevice,
   fetchCheckins,
+  fetchReactionScores,
   fetchSiteStatus,
   fetchWeather,
   postCheckin,
+  postReactionScore,
   readPreviewCanvas,
   savePreviewCanvas,
   testDiscordWebhook,
   updateAdminStatus,
   verifyAdminPin,
 } from './lib/api';
-import { AccentPreference, CANVAS_CELLS } from './types/hub';
+import { AccentPreference, BurstEmoji, CANVAS_CELLS } from './types/hub';
 
 const ACCENT_KEY = 'sv-accent-pref';
 const ADMIN_PIN_SESSION_KEY = 'sv-admin-pin';
+
+interface BurstParticle {
+  id: string;
+  emoji: string;
+  device?: string;
+  xPercent: number;
+  driftX: number;
+  scale: number;
+  duration: number;
+}
 
 function getInitialAccent(): AccentPreference {
   try {
@@ -65,11 +82,17 @@ export default function App() {
   const [weather, setWeather] = useState<WeatherResponse | null>(null);
   const [isLiveMode, setIsLiveMode] = useState(false);
 
-  // Real-Time Shared 12x12 Pixel Canvas + Live Presence
+  // Real-Time Shared 12x12 Pixel Canvas + Live Presence + Floating Bursts
   const [canvas, setCanvas] = useState<string[]>(readPreviewCanvas);
   const [liveCount, setLiveCount] = useState<number>(1);
   const [liveConnected, setLiveConnected] = useState(false);
+  const [burstParticles, setBurstParticles] = useState<BurstParticle[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
+
+  // Reaction Speed Duel & Top 5 Leaderboard
+  const [scores, setScores] = useState<ReactionScoreEntry[]>([]);
+  const [scoresMode, setScoresMode] = useState<'live' | 'preview'>('preview');
+  const [isSavingScore, setIsSavingScore] = useState(false);
 
   // Cross-Device KV Check-Ins state
   const [checkins, setCheckins] = useState<CheckinsResponse | null>(null);
@@ -91,6 +114,28 @@ export default function App() {
       // Ignore storage errors
     }
   }, [accentPref]);
+
+  const spawnBurstParticles = useCallback((emoji: string, device?: string) => {
+    const baseId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const baseX = 16 + Math.random() * 68;
+
+    const batch: BurstParticle[] = Array.from({ length: 5 }, (_, idx) => ({
+      id: `${baseId}-${idx}`,
+      emoji,
+      device: idx === 0 ? device : undefined,
+      xPercent: Math.min(92, Math.max(8, baseX + (Math.random() - 0.5) * 26)),
+      driftX: (Math.random() - 0.5) * 70,
+      scale: idx === 0 ? 1.2 : 0.85 + Math.random() * 0.45,
+      duration: 1.9 + Math.random() * 0.65,
+    }));
+
+    setBurstParticles((prev) => [...prev.slice(-20), ...batch]);
+
+    window.setTimeout(() => {
+      const ids = new Set(batch.map((p) => p.id));
+      setBurstParticles((prev) => prev.filter((p) => !ids.has(p.id)));
+    }, 2700);
+  }, []);
 
   const handleRefreshCheckins = useCallback(async (showToast = false) => {
     setIsRefreshingCheckins(true);
@@ -133,10 +178,40 @@ export default function App() {
     });
   }, []);
 
-  // Initial load: Weather, Check-Ins, and Live Site Status
+  const handleSaveScore = useCallback(async (name: string, ms: number) => {
+    setIsSavingScore(true);
+    const res = await postReactionScore(name, ms);
+    setIsSavingScore(false);
+
+    if (!res.ok) {
+      toast.error(res.error ?? 'Could not save score.');
+      return false;
+    }
+
+    setScores(res.scores);
+    setScoresMode(res.mode);
+
+    if (res.isNewRecord) {
+      toast.success(`🏆 New #1 Record · ${ms} ms`, {
+        description: res.discordNotified
+          ? 'Saved to KV and Discord notified'
+          : 'Saved to leaderboard',
+      });
+    } else {
+      toast.success(`Saved ${ms} ms to leaderboard`);
+    }
+    return true;
+  }, []);
+
+  // Initial load: Weather, Check-Ins, Scores, and Live Site Status
   useEffect(() => {
     void fetchWeather().then((res) => {
       setWeather(res);
+      if (res.mode === 'live') setIsLiveMode(true);
+    });
+    void fetchReactionScores().then((res) => {
+      setScores(res.scores);
+      setScoresMode(res.mode);
       if (res.mode === 'live') setIsLiveMode(true);
     });
     void handleRefreshCheckins(false);
@@ -171,6 +246,8 @@ export default function App() {
             canvas?: unknown;
             index?: number;
             color?: string;
+            emoji?: string;
+            device?: string;
           };
 
           if (payload.type === 'init') {
@@ -205,6 +282,8 @@ export default function App() {
             });
           } else if (payload.type === 'canvas_reset') {
             setCanvas(createEmptyCanvas());
+          } else if (payload.type === 'burst' && payload.emoji) {
+            spawnBurstParticles(payload.emoji, payload.device);
           }
         } catch {
           // Ignore malformed WebSocket frames
@@ -232,7 +311,7 @@ export default function App() {
       wsRef.current?.close();
       wsRef.current = null;
     };
-  }, [isLiveMode]);
+  }, [isLiveMode, spawnBurstParticles]);
 
   // Paint a pixel locally (optimistic) and broadcast over WebSocket if connected
   const handlePaintCell = useCallback(
@@ -254,6 +333,20 @@ export default function App() {
       }
     },
     [isLiveMode]
+  );
+
+  // Send a live screen emoji burst over WebSocket (or spawn locally in preview)
+  const handleSendBurst = useCallback(
+    (emoji: BurstEmoji) => {
+      const device = detectClientDevice();
+      const socket = wsRef.current;
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'burst', emoji, device }));
+      } else {
+        spawnBurstParticles(emoji, device);
+      }
+    },
+    [spawnBurstParticles]
   );
 
   // Auto-refresh cross-device check-ins every 60 seconds (skip when tab is hidden)
@@ -334,6 +427,17 @@ export default function App() {
     }
   };
 
+  const handleClearScores = async () => {
+    if (!adminPin) return;
+    const res = await deleteReactionScores(adminPin);
+    if (res.ok) {
+      setScores([]);
+      toast.success('Cleared reaction leaderboard');
+    } else {
+      toast.error(res.error ?? 'Failed to clear leaderboard');
+    }
+  };
+
   const handleDeleteCheckin = async (id?: string) => {
     if (!adminPin) return;
     const res = await deleteCheckins(adminPin, id);
@@ -379,20 +483,69 @@ export default function App() {
           onOpenSettings={() => handleOpenSettings(false)}
         />
 
+        {/* Floating Live Screen Burst Particles Overlay */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-50 overflow-hidden"
+        >
+          <AnimatePresence>
+            {burstParticles.map((p) => (
+              <motion.div
+                key={p.id}
+                initial={{
+                  opacity: 0,
+                  y: '92vh',
+                  x: 0,
+                  scale: 0.6,
+                }}
+                animate={{
+                  opacity: [0, 1, 1, 0],
+                  y: ['92vh', '58vh', '28vh', '6vh'],
+                  x: p.driftX,
+                  scale: [0.7, p.scale, p.scale, 0.85],
+                }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: p.duration, ease: 'easeOut' }}
+                style={{ left: `${p.xPercent}%` }}
+                className="absolute top-0 flex -translate-x-1/2 flex-col items-center gap-1"
+              >
+                <span className="text-2xl sm:text-3xl drop-shadow-lg">
+                  {p.emoji}
+                </span>
+                {p.device && (
+                  <span className="rounded-full border border-white/[0.14] bg-[#111113]/90 px-2 py-0.5 font-mono text-[10px] text-[#FAFAFA] shadow-md backdrop-blur-xs whitespace-nowrap">
+                    {p.device}
+                  </span>
+                )}
+              </motion.div>
+            ))}
+          </AnimatePresence>
+        </div>
+
         <main className="flex-1">
           <HeroSection
             siteStatus={siteStatus}
             onOpenCommandPalette={() => setCommandOpen(true)}
           />
 
-          <section className="mx-auto max-w-5xl px-4 pb-20 sm:px-6 sm:pb-28">
+          <section className="mx-auto max-w-5xl px-4 pb-20 sm:px-6 sm:pb-24">
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:gap-6">
               <PixelCanvasCard
                 canvas={canvas}
                 liveConnected={liveConnected}
                 liveCount={liveCount}
                 onPaintCell={handlePaintCell}
+                onSendBurst={handleSendBurst}
               />
+
+              <ReactionDuelCard
+                scores={scores}
+                mode={scoresMode}
+                isSavingScore={isSavingScore}
+                onSaveScore={handleSaveScore}
+              />
+
+              <BeatSequencerCard />
 
               <CheckinCard
                 checkins={checkins}
@@ -427,6 +580,7 @@ export default function App() {
           onLockAdmin={handleLockAdmin}
           onUpdateStatus={handleUpdateStatus}
           onClearCanvas={handleClearCanvas}
+          onClearScores={handleClearScores}
           onClearCheckins={() => handleDeleteCheckin()}
           onTestDiscord={handleTestDiscord}
         />
@@ -437,6 +591,7 @@ export default function App() {
           isAdminUnlocked={isAdminUnlocked}
           canInstallPWA={pwa.canInstall}
           onCheckInDevice={() => handleSubmitCheckin('Checked in via ⌘K')}
+          onSendBurst={handleSendBurst}
           onOpenSettings={handleOpenSettings}
           onInstallPWA={handleInstallPWA}
           onChangeAccent={setAccentPref}

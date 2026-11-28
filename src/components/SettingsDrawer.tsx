@@ -11,6 +11,7 @@ import {
   Radio,
   Share,
   Trash2,
+  Trophy,
   Unlock,
   X,
 } from 'lucide-react';
@@ -40,6 +41,7 @@ interface SettingsDrawerProps {
   onLockAdmin: () => void;
   onUpdateStatus: (status: string) => Promise<void>;
   onClearCanvas: () => Promise<void>;
+  onClearScores: () => Promise<void>;
   onClearCheckins: () => Promise<void>;
   onTestDiscord: () => Promise<void>;
 }
@@ -62,6 +64,7 @@ export function SettingsDrawer({
   onLockAdmin,
   onUpdateStatus,
   onClearCanvas,
+  onClearScores,
   onClearCheckins,
   onTestDiscord,
 }: SettingsDrawerProps) {
@@ -72,6 +75,7 @@ export function SettingsDrawer({
   const [statusInput, setStatusInput] = useState(siteStatus);
   const [isSavingStatus, setIsSavingStatus] = useState(false);
   const [isClearingCanvas, setIsClearingCanvas] = useState(false);
+  const [isClearingScores, setIsClearingScores] = useState(false);
   const [isClearingCheckins, setIsClearingCheckins] = useState(false);
   const [isTestingDiscord, setIsTestingDiscord] = useState(false);
   const [badgeImgFailed, setBadgeImgFailed] = useState(false);
@@ -430,6 +434,22 @@ export function SettingsDrawer({
                         <Eraser className="h-3.5 w-3.5 text-[#A1A1AA]" aria-hidden="true" />
                         <span>
                           {isClearingCanvas ? 'Clearing Canvas…' : 'Clear Pixel Canvas'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isClearingScores}
+                        onClick={async () => {
+                          setIsClearingScores(true);
+                          await onClearScores();
+                          setIsClearingScores(false);
+                        }}
+                        className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-white/[0.1] bg-[#09090B] text-xs font-medium text-[#FAFAFA] transition-colors hover:border-white/[0.2] hover:bg-white/[0.04] disabled:opacity-50 cursor-pointer"
+                      >
+                        <Trophy className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                        <span>
+                          {isClearingScores ? 'Clearing Scores…' : 'Clear Leaderboard'}
                         </span>
                       </button>
 

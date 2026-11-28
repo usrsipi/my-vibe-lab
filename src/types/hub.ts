@@ -31,6 +31,9 @@ export const PIXEL_PALETTE: {
   { id: 'rose', label: 'Rose', hex: '#F43F5E' },
 ];
 
+export const BURST_EMOJIS = ['🔥', '⚡', '🚀', '👀', '🎉'] as const;
+export type BurstEmoji = (typeof BURST_EMOJIS)[number];
+
 export const STATUS_PRESETS = [
   'Available / Building',
   'Shipping on Cloudflare',

@@ -52,12 +52,23 @@ interface SiteStatusData {
   updatedAt: string | null;
 }
 
+interface ReactionScoreEntry {
+  id: string;
+  name: string;
+  ms: number;
+  device: string;
+  city: string;
+  timestamp: string;
+}
+
 const VISITS_KV_KEY = 'visits_data';
 const STATUS_KV_KEY = 'site_status';
+const SCORES_KV_KEY = 'reaction_scores';
 const DEFAULT_STATUS_TEXT = 'Available / Building';
 const CANVAS_CELLS = 144; // 12x12 pixel grid
 const CANVAS_STORAGE_KEY = 'canvas';
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const ALLOWED_BURST_EMOJIS = new Set(['🔥', '⚡', '🚀', '👀', '🎉']);
 
 function createEmptyCanvas(): string[] {
   return Array.from({ length: CANVAS_CELLS }, () => '');
@@ -148,6 +159,8 @@ export class LiveRoom {
         type?: string;
         index?: number;
         color?: string;
+        emoji?: string;
+        device?: string;
       };
 
       if (data?.type === 'paint') {
@@ -172,6 +185,22 @@ export class LiveRoom {
         canvas[index] = color;
         await this.ctx.storage.put(CANVAS_STORAGE_KEY, canvas);
         this.broadcast({ type: 'pixel', index, color });
+      } else if (data?.type === 'burst') {
+        const emoji = typeof data.emoji === 'string' ? data.emoji.trim() : '';
+        if (!ALLOWED_BURST_EMOJIS.has(emoji)) return;
+
+        const device =
+          typeof data.device === 'string' && data.device.trim()
+            ? data.device.trim().slice(0, 32)
+            : 'Web Device';
+
+        this.broadcast({
+          type: 'burst',
+          id: crypto.randomUUID(),
+          emoji,
+          device,
+          at: new Date().toISOString(),
+        });
       } else if (data?.type === 'ping') {
         ws.send(
           JSON.stringify({
@@ -293,6 +322,29 @@ function parseStatusData(raw: string | null): SiteStatusData {
   }
 }
 
+function parseScoresData(raw: string | null): ReactionScoreEntry[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is ReactionScoreEntry =>
+          Boolean(item) &&
+          typeof item.id === 'string' &&
+          typeof item.name === 'string' &&
+          typeof item.ms === 'number' &&
+          Number.isFinite(item.ms) &&
+          item.ms >= 80 &&
+          item.ms <= 2000
+      )
+      .sort((a, b) => a.ms - b.ms)
+      .slice(0, 5);
+  } catch {
+    return [];
+  }
+}
+
 function isAdminAuthorized(request: Request, env: Env): boolean {
   if (!env.ADMIN_PIN || !env.ADMIN_PIN.trim()) return false;
   const headerPin = request.headers.get('x-admin-pin');
@@ -321,6 +373,151 @@ function mapWeatherCode(code: number): string {
   if (code >= 85 && code <= 86) return 'Snow Showers';
   if (code >= 95) return 'Thunderstorm';
   return 'Fair';
+}
+
+async function handleGetScores(env: Env): Promise<Response> {
+  if (!env.VIBE_KV) {
+    return jsonResponse({
+      ok: true,
+      kvConnected: false,
+      scores: [],
+    });
+  }
+
+  const raw = await env.VIBE_KV.get(SCORES_KV_KEY);
+  const scores = parseScoresData(raw);
+
+  return jsonResponse({
+    ok: true,
+    kvConnected: true,
+    scores,
+  });
+}
+
+async function handlePostScore(request: Request, env: Env): Promise<Response> {
+  let rawName = '';
+  let rawMs: unknown;
+
+  try {
+    const body = (await request.json()) as Record<string, unknown> | null;
+    if (body && typeof body.name === 'string') {
+      rawName = body.name;
+    }
+    rawMs = body?.ms;
+  } catch {
+    return jsonResponse({ ok: false, error: 'Invalid JSON request body.' }, 400);
+  }
+
+  const parsedMs = typeof rawMs === 'number' ? Math.round(rawMs) : NaN;
+  if (!Number.isFinite(parsedMs) || parsedMs < 80 || parsedMs > 2000) {
+    return jsonResponse(
+      {
+        ok: false,
+        error: 'Score must be between 80ms and 2000ms.',
+      },
+      400
+    );
+  }
+
+  const cleanName =
+    rawName
+      .replace(/[\u0000-\u001F\u007F]/g, '')
+      .trim()
+      .slice(0, 20) || 'Anonymous';
+
+  const cf = (request as any).cf as Record<string, unknown> | undefined;
+  const device = detectDevice(request.headers.get('user-agent'));
+  const city =
+    typeof cf?.city === 'string' && cf.city ? cf.city : 'Cloudflare Edge';
+
+  const entry: ReactionScoreEntry = {
+    id: crypto.randomUUID(),
+    name: cleanName,
+    ms: parsedMs,
+    device,
+    city,
+    timestamp: new Date().toISOString(),
+  };
+
+  let kvConnected = false;
+  let updatedScores: ReactionScoreEntry[] = [entry];
+  let isNewRecord = true;
+
+  if (env.VIBE_KV) {
+    kvConnected = true;
+    const raw = await env.VIBE_KV.get(SCORES_KV_KEY);
+    const currentScores = parseScoresData(raw);
+    const previousBest = currentScores.length > 0 ? currentScores[0].ms : Infinity;
+    isNewRecord = entry.ms < previousBest;
+
+    updatedScores = [...currentScores, entry]
+      .sort((a, b) => a.ms - b.ms)
+      .slice(0, 5);
+
+    await env.VIBE_KV.put(SCORES_KV_KEY, JSON.stringify(updatedScores));
+  }
+
+  let discordNotified = false;
+  if (isNewRecord) {
+    console.log('NEW_REACTION_RECORD', {
+      name: entry.name,
+      ms: entry.ms,
+      device,
+      city,
+    });
+
+    if (env.DISCORD_WEBHOOK_URL) {
+      try {
+        const res = await fetch(env.DISCORD_WEBHOOK_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            embeds: [
+              {
+                title: '🏆 New Reaction Record!',
+                color: 0xf59e0b,
+                fields: [
+                  { name: 'Player', value: entry.name, inline: true },
+                  { name: 'Reaction Time', value: `${entry.ms} ms`, inline: true },
+                  { name: 'Device', value: device, inline: true },
+                  { name: 'City', value: city, inline: true },
+                ],
+                timestamp: entry.timestamp,
+              },
+            ],
+          }),
+        });
+        discordNotified = res.ok;
+      } catch {
+        discordNotified = false;
+      }
+    }
+  }
+
+  return jsonResponse({
+    ok: true,
+    kvConnected,
+    scores: updatedScores,
+    entry,
+    isNewRecord,
+    discordNotified,
+  });
+}
+
+async function handleDeleteScores(request: Request, env: Env): Promise<Response> {
+  if (!isAdminAuthorized(request, env)) {
+    return jsonResponse({ ok: false, error: 'Unauthorized admin request.' }, 401);
+  }
+
+  if (env.VIBE_KV) {
+    await env.VIBE_KV.put(SCORES_KV_KEY, JSON.stringify([]));
+  }
+
+  return jsonResponse({
+    ok: true,
+    kvConnected: Boolean(env.VIBE_KV),
+    scores: [],
+  });
 }
 
 async function handleGetCheckins(env: Env): Promise<Response> {
@@ -880,7 +1077,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    // Real-Time Durable Object WebSocket endpoint (Shared 12x12 Canvas + Presence)
+    // Real-Time Durable Object WebSocket endpoint (Shared 12x12 Canvas + Presence + Screen Bursts)
     if (url.pathname === '/api/live') {
       if (!env.LIVE_ROOM) {
         return jsonResponse(
@@ -905,6 +1102,20 @@ export default {
     if (url.pathname === '/api/weather') {
       if (request.method === 'GET') {
         return handleWeather(request);
+      }
+      return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405);
+    }
+
+    // Reaction Speed Leaderboard
+    if (url.pathname === '/api/scores') {
+      if (request.method === 'GET') {
+        return handleGetScores(env);
+      }
+      if (request.method === 'POST') {
+        return handlePostScore(request, env);
+      }
+      if (request.method === 'DELETE') {
+        return handleDeleteScores(request, env);
       }
       return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405);
     }

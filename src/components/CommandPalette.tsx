@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Copy,
   Download,
+  Flame,
   Lock,
   Palette,
   Settings,
@@ -13,6 +14,7 @@ import { toast } from 'sonner';
 import {
   ACCENT_OPTIONS,
   AccentPreference,
+  BurstEmoji,
   PROFILE,
 } from '../types/hub';
 
@@ -22,6 +24,7 @@ interface CommandPaletteProps {
   isAdminUnlocked: boolean;
   canInstallPWA: boolean;
   onCheckInDevice: () => Promise<void>;
+  onSendBurst: (emoji: BurstEmoji) => void;
   onOpenSettings: (focusAdmin?: boolean) => void;
   onInstallPWA: () => Promise<void>;
   onChangeAccent: (accent: AccentPreference) => void;
@@ -33,6 +36,7 @@ export function CommandPalette({
   isAdminUnlocked,
   canInstallPWA,
   onCheckInDevice,
+  onSendBurst,
   onOpenSettings,
   onInstallPWA,
   onChangeAccent,
@@ -91,7 +95,7 @@ export function CommandPalette({
         <div className="flex items-center gap-2.5 border-b border-white/[0.08] px-3.5">
           <Terminal className="h-4 w-4 shrink-0 text-[#A1A1AA]" aria-hidden="true" />
           <Command.Input
-            placeholder="Type a command or jump to a section…"
+            placeholder="Type a command or jump to a playground card…"
             className="h-12 w-full bg-transparent text-sm text-[#FAFAFA] placeholder:text-zinc-500 focus:outline-none"
           />
           <kbd className="rounded border border-white/[0.1] bg-[#09090B] px-1.5 py-0.5 font-mono text-[10px] text-[#A1A1AA]">
@@ -104,13 +108,29 @@ export function CommandPalette({
             No matching commands found.
           </Command.Empty>
 
-          <Command.Group heading="Workspace">
+          <Command.Group heading="Bento Playground">
             <Command.Item onSelect={() => jumpTo('#pixel-canvas')}>
               <span className="flex items-center gap-2">
                 <ArrowRight className="h-3.5 w-3.5 text-[#A1A1AA]" />
                 <span>Jump to Live Pixel Canvas</span>
               </span>
               <span className="font-mono text-[10px] text-zinc-500">12×12</span>
+            </Command.Item>
+
+            <Command.Item onSelect={() => jumpTo('#reaction-duel')}>
+              <span className="flex items-center gap-2">
+                <ArrowRight className="h-3.5 w-3.5 text-[#A1A1AA]" />
+                <span>Jump to Reaction Speed Duel</span>
+              </span>
+              <span className="font-mono text-[10px] text-zinc-500">Top 5</span>
+            </Command.Item>
+
+            <Command.Item onSelect={() => jumpTo('#beat-sequencer')}>
+              <span className="flex items-center gap-2">
+                <ArrowRight className="h-3.5 w-3.5 text-[#A1A1AA]" />
+                <span>Jump to Micro Beat Sequencer</span>
+              </span>
+              <span className="font-mono text-[10px] text-zinc-500">Audio</span>
             </Command.Item>
 
             <Command.Item onSelect={() => jumpTo('#device-checkins')}>
@@ -123,6 +143,19 @@ export function CommandPalette({
           </Command.Group>
 
           <Command.Group heading="Actions">
+            <Command.Item
+              onSelect={() => {
+                onOpenChange(false);
+                onSendBurst('🔥');
+              }}
+            >
+              <span className="flex items-center gap-2">
+                <Flame className="h-3.5 w-3.5 text-amber-400" />
+                <span>Fire Live Screen Burst (🔥)</span>
+              </span>
+              <span className="font-mono text-[10px] text-zinc-500">WSS</span>
+            </Command.Item>
+
             <Command.Item onSelect={handleCheckInAction}>
               <span className="flex items-center gap-2">
                 <Smartphone className="h-3.5 w-3.5 text-[var(--accent-text)]" />

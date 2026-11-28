@@ -37,9 +37,29 @@ export interface WeatherResponse {
   mode: 'live' | 'preview';
 }
 
+export interface ReactionScoreEntry {
+  id: string;
+  name: string;
+  ms: number;
+  device: string;
+  city: string;
+  timestamp: string;
+}
+
+export interface ReactionScoresResponse {
+  ok: boolean;
+  kvConnected: boolean;
+  scores: ReactionScoreEntry[];
+  mode: 'live' | 'preview';
+  isNewRecord?: boolean;
+  discordNotified?: boolean;
+  error?: string;
+}
+
 const PREVIEW_CHECKINS_KEY = 'sv-preview-checkins';
 const PREVIEW_STATUS_KEY = 'sv-preview-status';
 const PREVIEW_CANVAS_KEY = 'sv-preview-canvas';
+const PREVIEW_SCORES_KEY = 'sv-preview-scores';
 
 export function createEmptyCanvas(): string[] {
   return Array.from({ length: CANVAS_CELLS }, () => '');
@@ -98,6 +118,27 @@ function readPreviewCheckins(): { totalCount: number; recent: CheckinEntry[] } {
   return { totalCount: 0, recent: [] };
 }
 
+function readPreviewScores(): ReactionScoreEntry[] {
+  try {
+    const raw = localStorage.getItem(PREVIEW_SCORES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter(
+            (s): s is ReactionScoreEntry =>
+              Boolean(s) && typeof s.ms === 'number' && s.ms >= 80 && s.ms <= 2000
+          )
+          .sort((a, b) => a.ms - b.ms)
+          .slice(0, 5);
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return [];
+}
+
 export async function fetchWeather(): Promise<WeatherResponse> {
   try {
     const response = await fetch('/api/weather', {
@@ -130,6 +171,172 @@ export async function fetchWeather(): Promise<WeatherResponse> {
     condition: 'Mostly Clear',
     weatherCode: 1,
     windKmh: 12,
+    mode: 'preview',
+  };
+}
+
+export async function fetchReactionScores(): Promise<ReactionScoresResponse> {
+  try {
+    const response = await fetch('/api/scores', {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    });
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (response.ok && contentType.includes('application/json')) {
+      const data = await response.json();
+      if (data && data.ok) {
+        return {
+          ok: true,
+          kvConnected: Boolean(data.kvConnected),
+          scores: Array.isArray(data.scores) ? data.scores : [],
+          mode: 'live',
+        };
+      }
+    }
+  } catch {
+    // Preview fallback
+  }
+
+  return {
+    ok: true,
+    kvConnected: false,
+    scores: readPreviewScores(),
+    mode: 'preview',
+  };
+}
+
+export async function postReactionScore(
+  name: string,
+  ms: number
+): Promise<ReactionScoresResponse> {
+  const cleanName = name.trim().slice(0, 20) || 'Anonymous';
+  const cleanMs = Math.round(ms);
+
+  try {
+    const response = await fetch('/api/scores', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ name: cleanName, ms: cleanMs }),
+    });
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType.includes('application/json')) {
+      const data = await response.json();
+      if (!response.ok) {
+        return {
+          ok: false,
+          kvConnected: false,
+          scores: readPreviewScores(),
+          mode: 'live',
+          error: String(data?.error ?? 'Unable to save score.'),
+        };
+      }
+      if (data && data.ok) {
+        return {
+          ok: true,
+          kvConnected: Boolean(data.kvConnected),
+          scores: Array.isArray(data.scores) ? data.scores : [],
+          mode: 'live',
+          isNewRecord: Boolean(data.isNewRecord),
+          discordNotified: Boolean(data.discordNotified),
+        };
+      }
+    }
+  } catch {
+    // Preview fallback
+  }
+
+  if (!Number.isFinite(cleanMs) || cleanMs < 80 || cleanMs > 2000) {
+    return {
+      ok: false,
+      kvConnected: false,
+      scores: readPreviewScores(),
+      mode: 'preview',
+      error: 'Score must be between 80ms and 2000ms.',
+    };
+  }
+
+  const current = readPreviewScores();
+  const previousBest = current.length > 0 ? current[0].ms : Infinity;
+  const entry: ReactionScoreEntry = {
+    id: `preview-score-${Date.now()}`,
+    name: cleanName,
+    ms: cleanMs,
+    device: detectClientDevice(),
+    city: 'Local Preview',
+    timestamp: new Date().toISOString(),
+  };
+
+  const updated = [...current, entry]
+    .sort((a, b) => a.ms - b.ms)
+    .slice(0, 5);
+
+  try {
+    localStorage.setItem(PREVIEW_SCORES_KEY, JSON.stringify(updated));
+  } catch {
+    // Ignore storage errors
+  }
+
+  return {
+    ok: true,
+    kvConnected: false,
+    scores: updated,
+    mode: 'preview',
+    isNewRecord: cleanMs < previousBest,
+    discordNotified: false,
+  };
+}
+
+export async function deleteReactionScores(
+  pin: string
+): Promise<ReactionScoresResponse> {
+  try {
+    const response = await fetch('/api/scores', {
+      method: 'DELETE',
+      headers: {
+        Accept: 'application/json',
+        'x-admin-pin': pin,
+      },
+    });
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType.includes('application/json')) {
+      const data = await response.json();
+      if (!response.ok) {
+        return {
+          ok: false,
+          kvConnected: false,
+          scores: [],
+          mode: 'live',
+          error: String(data?.error ?? 'Unauthorized'),
+        };
+      }
+      return {
+        ok: true,
+        kvConnected: Boolean(data.kvConnected),
+        scores: Array.isArray(data.scores) ? data.scores : [],
+        mode: 'live',
+      };
+    }
+  } catch {
+    // Preview fallback
+  }
+
+  try {
+    localStorage.setItem(PREVIEW_SCORES_KEY, JSON.stringify([]));
+  } catch {
+    // Ignore storage errors
+  }
+
+  return {
+    ok: true,
+    kvConnected: false,
+    scores: [],
     mode: 'preview',
   };
 }
