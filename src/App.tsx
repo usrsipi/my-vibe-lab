@@ -4,35 +4,33 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { Zap } from 'lucide-react';
+import { MotionConfig } from 'framer-motion';
 import { Toaster, toast } from 'sonner';
-import { AdminPinModal } from './components/AdminPinModal';
-import { BentoShowcase } from './components/BentoShowcase';
+import { CheckinCard } from './components/CheckinCard';
 import { CommandPalette } from './components/CommandPalette';
 import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';
 import { Navbar } from './components/Navbar';
-import { AccentPreference, IdeaCategory } from './data/portfolioData';
+import { PixelCanvasCard } from './components/PixelCanvasCard';
+import { SettingsDrawer } from './components/SettingsDrawer';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   CheckinsResponse,
-  EdgeTelemetryResponse,
-  IdeaApiResponse,
-  ShortLink,
-  createShortLink,
+  WeatherResponse,
+  clearPixelCanvas,
+  createEmptyCanvas,
   deleteCheckins,
-  deleteShortLink,
-  detectClientDevice,
   fetchCheckins,
-  fetchEdgeTelemetry,
-  fetchShortLinks,
   fetchSiteStatus,
-  generateBackendIdea,
+  fetchWeather,
   postCheckin,
+  readPreviewCanvas,
+  savePreviewCanvas,
   testDiscordWebhook,
   updateAdminStatus,
   verifyAdminPin,
 } from './lib/api';
+import { AccentPreference, CANVAS_CELLS } from './types/hub';
 
 const ACCENT_KEY = 'sv-accent-pref';
 const ADMIN_PIN_SESSION_KEY = 'sv-admin-pin';
@@ -60,36 +58,30 @@ function getInitialAdminPin(): string | null {
 export default function App() {
   const [accentPref, setAccentPref] = useState<AccentPreference>(getInitialAccent);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [focusAdminInDrawer, setFocusAdminInDrawer] = useState(false);
 
-  // Live Edge Telemetry state
-  const [edgeStatus, setEdgeStatus] = useState<EdgeTelemetryResponse | null>(null);
-  const [pingHistory, setPingHistory] = useState<number[]>([]);
-  const [isPinging, setIsPinging] = useState(false);
+  // Weather & Live Mode detection
+  const [weather, setWeather] = useState<WeatherResponse | null>(null);
+  const [isLiveMode, setIsLiveMode] = useState(false);
 
-  // Real-Time Durable Object WebSocket state
+  // Real-Time Shared 12x12 Pixel Canvas + Live Presence
+  const [canvas, setCanvas] = useState<string[]>(readPreviewCanvas);
   const [liveCount, setLiveCount] = useState<number>(1);
   const [liveConnected, setLiveConnected] = useState(false);
-  const [lastPulse, setLastPulse] = useState<{ device: string; at: string } | null>(null);
-  const [pulseBanner, setPulseBanner] = useState<{ id: number; device: string } | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
-
-  // Backend Idea Forge state
-  const [ideaCategory, setIdeaCategory] = useState<IdeaCategory>('SaaS');
-  const [currentIdea, setCurrentIdea] = useState<IdeaApiResponse | null>(null);
-  const [isGeneratingIdea, setIsGeneratingIdea] = useState(false);
 
   // Cross-Device KV Check-Ins state
   const [checkins, setCheckins] = useState<CheckinsResponse | null>(null);
   const [isRefreshingCheckins, setIsRefreshingCheckins] = useState(false);
   const [isSubmittingCheckin, setIsSubmittingCheckin] = useState(false);
 
-  // Admin Mode & Live Status & Short Links
+  // Admin Mode & Live Status
   const [adminPin, setAdminPin] = useState<string | null>(getInitialAdminPin);
-  const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [siteStatus, setSiteStatus] = useState('Available / Building');
-  const [shortLinks, setShortLinks] = useState<ShortLink[]>([]);
 
   const isAdminUnlocked = Boolean(adminPin);
+  const pwa = usePWAInstall();
 
   useEffect(() => {
     document.documentElement.setAttribute('data-accent', accentPref);
@@ -100,56 +92,13 @@ export default function App() {
     }
   }, [accentPref]);
 
-  const showPulseRipple = useCallback((device: string, at: string) => {
-    setLastPulse({ device, at });
-    const id = Date.now();
-    setPulseBanner({ id, device });
-    toast(`⚡ Live Pulse from ${device}`, {
-      description: 'Broadcast in real time via Durable Objects',
-    });
-    window.setTimeout(() => {
-      setPulseBanner((prev) => (prev?.id === id ? null : prev));
-    }, 2600);
-  }, []);
-
-  const handlePingEdge = useCallback(async (showToast = true) => {
-    setIsPinging(true);
-    const result = await fetchEdgeTelemetry();
-    setEdgeStatus(result);
-    setPingHistory((prev) => [...prev.slice(-9), result.latencyMs]);
-    setIsPinging(false);
-
-    if (showToast) {
-      toast.success(
-        `${result.mode === 'live' ? 'Edge Connected' : 'Preview Fallback'} · ${result.colo}`,
-        {
-          description: `${result.city}, ${result.country} · ${result.latencyMs}ms`,
-        }
-      );
-    }
-  }, []);
-
-  const handleGenerateIdea = useCallback(
-    async (categoryOverride?: IdeaCategory, showToast = false) => {
-      const targetCategory = categoryOverride ?? ideaCategory;
-      setIsGeneratingIdea(true);
-      const spec = await generateBackendIdea(targetCategory, currentIdea?.id);
-      setCurrentIdea(spec);
-      setIsGeneratingIdea(false);
-
-      if (showToast) {
-        toast.success(`Generated ${targetCategory} spec`, {
-          description: spec.title,
-        });
-      }
-    },
-    [ideaCategory, currentIdea?.id]
-  );
-
   const handleRefreshCheckins = useCallback(async (showToast = false) => {
     setIsRefreshingCheckins(true);
     const data = await fetchCheckins();
     setCheckins(data);
+    if (data.mode === 'live') {
+      setIsLiveMode(true);
+    }
     setIsRefreshingCheckins(false);
 
     if (showToast) {
@@ -162,9 +111,14 @@ export default function App() {
   const handleSubmitCheckin = useCallback(async (note = '') => {
     setIsSubmittingCheckin(true);
     const data = await postCheckin(note);
-    setCheckins(data);
     setIsSubmittingCheckin(false);
 
+    if (!data.ok) {
+      toast.error(data.error ?? 'Unable to check in right now.');
+      return;
+    }
+
+    setCheckins(data);
     const latest = data.recent[0];
     const toastTitle = data.discordNotified
       ? 'Checked in & Discord alert sent'
@@ -179,21 +133,22 @@ export default function App() {
     });
   }, []);
 
-  // Initial load for Edge Telemetry, Idea Forge, KV Check-Ins, Status, and Short Links
+  // Initial load: Weather, Check-Ins, and Live Site Status
   useEffect(() => {
-    void handlePingEdge(false);
-    void handleGenerateIdea('SaaS', false);
+    void fetchWeather().then((res) => {
+      setWeather(res);
+      if (res.mode === 'live') setIsLiveMode(true);
+    });
     void handleRefreshCheckins(false);
-    void fetchSiteStatus().then((res) => setSiteStatus(res.status));
-    void fetchShortLinks().then((res) => setShortLinks(res.links));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void fetchSiteStatus().then((res) => {
+      setSiteStatus(res.status);
+      if (res.mode === 'live') setIsLiveMode(true);
+    });
+  }, [handleRefreshCheckins]);
 
-  // Connect to Cloudflare Durable Objects WebSocket (/api/live) when running on Workers
+  // Connect to Cloudflare Durable Objects WebSocket (/api/live) when Worker backend is active
   useEffect(() => {
-    if (!edgeStatus || edgeStatus.mode !== 'live') {
-      return;
-    }
+    if (!isLiveMode) return;
 
     let closedByCleanup = false;
     let reconnectTimer: number | null = null;
@@ -213,16 +168,46 @@ export default function App() {
           const payload = JSON.parse(String(event.data)) as {
             type?: string;
             count?: number;
-            device?: string;
-            at?: string;
+            canvas?: unknown;
+            index?: number;
+            color?: string;
           };
-          if (payload.type === 'presence' && typeof payload.count === 'number') {
+
+          if (payload.type === 'init') {
+            if (typeof payload.count === 'number') {
+              setLiveCount(Math.max(1, payload.count));
+            }
+            if (
+              Array.isArray(payload.canvas) &&
+              payload.canvas.length === CANVAS_CELLS
+            ) {
+              setCanvas(
+                payload.canvas.map((c) => (typeof c === 'string' ? c : ''))
+              );
+            }
+          } else if (
+            payload.type === 'presence' &&
+            typeof payload.count === 'number'
+          ) {
             setLiveCount(Math.max(1, payload.count));
-          } else if (payload.type === 'pulse' && payload.device) {
-            showPulseRipple(payload.device, payload.at ?? new Date().toISOString());
+          } else if (
+            payload.type === 'pixel' &&
+            typeof payload.index === 'number' &&
+            payload.index >= 0 &&
+            payload.index < CANVAS_CELLS
+          ) {
+            const nextColor = typeof payload.color === 'string' ? payload.color : '';
+            setCanvas((prev) => {
+              if (prev[payload.index!] === nextColor) return prev;
+              const copy = prev.slice();
+              copy[payload.index!] = nextColor;
+              return copy;
+            });
+          } else if (payload.type === 'canvas_reset') {
+            setCanvas(createEmptyCanvas());
           }
         } catch {
-          // Ignore invalid socket frames
+          // Ignore malformed WebSocket frames
         }
       };
 
@@ -247,17 +232,29 @@ export default function App() {
       wsRef.current?.close();
       wsRef.current = null;
     };
-  }, [edgeStatus?.mode, showPulseRipple]);
+  }, [isLiveMode]);
 
-  const handleSendPulse = useCallback(() => {
-    const device = detectClientDevice();
-    const socket = wsRef.current;
-    if (socket && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: 'pulse', device }));
-    } else {
-      showPulseRipple(device, new Date().toISOString());
-    }
-  }, [showPulseRipple]);
+  // Paint a pixel locally (optimistic) and broadcast over WebSocket if connected
+  const handlePaintCell = useCallback(
+    (index: number, color: string) => {
+      if (index < 0 || index >= CANVAS_CELLS) return;
+      setCanvas((prev) => {
+        if (prev[index] === color) return prev;
+        const next = prev.slice();
+        next[index] = color;
+        if (!isLiveMode) {
+          savePreviewCanvas(next);
+        }
+        return next;
+      });
+
+      const socket = wsRef.current;
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'paint', index, color }));
+      }
+    },
+    [isLiveMode]
+  );
 
   // Auto-refresh cross-device check-ins every 60 seconds (skip when tab is hidden)
   useEffect(() => {
@@ -281,12 +278,12 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const handleSelectCategory = (cat: IdeaCategory) => {
-    setIdeaCategory(cat);
-    void handleGenerateIdea(cat, false);
+  const handleOpenSettings = (focusAdmin = false) => {
+    setFocusAdminInDrawer(focusAdmin);
+    setSettingsOpen(true);
   };
 
-  // Admin Mode handlers
+  // Admin handlers
   const handleVerifyAdmin = async (pin: string) => {
     const res = await verifyAdminPin(pin);
     if (res.ok) {
@@ -301,12 +298,6 @@ export default function App() {
           ? 'Admin Mode unlocked'
           : 'Admin Mode unlocked (Preview Fallback)'
       );
-      window.setTimeout(() => {
-        document.querySelector('#admin-panel')?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'center',
-        });
-      }, 150);
     }
     return res;
   };
@@ -321,17 +312,6 @@ export default function App() {
     toast.success('Admin Mode locked');
   };
 
-  const handleOpenAdminOrScroll = () => {
-    if (isAdminUnlocked) {
-      document.querySelector('#admin-panel')?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-      });
-    } else {
-      setAdminModalOpen(true);
-    }
-  };
-
   const handleUpdateStatus = async (status: string) => {
     if (!adminPin) return;
     const res = await updateAdminStatus(adminPin, status);
@@ -340,6 +320,28 @@ export default function App() {
       toast.success('Live status updated', { description: res.status });
     } else {
       toast.error(res.error ?? 'Failed to update status');
+    }
+  };
+
+  const handleClearCanvas = async () => {
+    if (!adminPin) return;
+    const res = await clearPixelCanvas(adminPin);
+    if (res.ok) {
+      setCanvas(createEmptyCanvas());
+      toast.success('Shared pixel canvas cleared');
+    } else {
+      toast.error(res.error ?? 'Failed to clear pixel canvas');
+    }
+  };
+
+  const handleDeleteCheckin = async (id?: string) => {
+    if (!adminPin) return;
+    const res = await deleteCheckins(adminPin, id);
+    if (res.ok) {
+      setCheckins(res);
+      toast.success(id ? 'Check-in entry removed' : 'Cleared all check-ins');
+    } else {
+      toast.error(res.error ?? 'Failed to delete check-ins');
     }
   };
 
@@ -357,37 +359,10 @@ export default function App() {
     }
   };
 
-  const handleDeleteCheckin = async (id?: string) => {
-    if (!adminPin) return;
-    const res = await deleteCheckins(adminPin, id);
-    if (res.ok) {
-      setCheckins(res);
-      toast.success(id ? 'Check-in entry removed' : 'Cleared all check-ins');
-    } else {
-      toast.error(res.error ?? 'Failed to delete check-ins');
-    }
-  };
-
-  const handleCreateLink = async (slug: string, url: string) => {
-    if (!adminPin) return false;
-    const res = await createShortLink(adminPin, slug, url);
-    if (res.ok) {
-      setShortLinks(res.links);
-      toast.success(`Saved /go/${slug}`);
-      return true;
-    }
-    toast.error(res.error ?? 'Failed to create short link');
-    return false;
-  };
-
-  const handleDeleteLink = async (slug: string) => {
-    if (!adminPin) return;
-    const res = await deleteShortLink(adminPin, slug);
-    if (res.ok) {
-      setShortLinks(res.links);
-      toast.success(`Removed /go/${slug}`);
-    } else {
-      toast.error(res.error ?? 'Failed to remove link');
+  const handleInstallPWA = async () => {
+    const installed = await pwa.install();
+    if (installed) {
+      toast.success('App installed to your device');
     }
   };
 
@@ -395,87 +370,76 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen flex flex-col bg-[#09090B] text-[#FAFAFA] selection:bg-white selection:text-[#09090B]">
         <Navbar
-          edgeStatus={edgeStatus}
+          weather={weather}
           liveCount={liveCount}
           liveConnected={liveConnected}
           siteStatus={siteStatus}
           isAdminUnlocked={isAdminUnlocked}
           onOpenCommandPalette={() => setCommandOpen(true)}
-          onClickAdmin={handleOpenAdminOrScroll}
+          onOpenSettings={() => handleOpenSettings(false)}
         />
 
-        {/* Real-Time Floating Pulse Banner */}
-        <AnimatePresence>
-          {pulseBanner && (
-            <motion.div
-              key={pulseBanner.id}
-              initial={{ opacity: 0, y: -12, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -12, scale: 0.95 }}
-              transition={{ duration: 0.22 }}
-              className="pointer-events-none fixed top-16 left-1/2 z-50 -translate-x-1/2"
-            >
-              <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/35 bg-[#111113]/95 px-4 py-1.5 font-mono text-xs text-emerald-300 shadow-2xl backdrop-blur-md">
-                <Zap className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                <span>Live pulse from {pulseBanner.device}</span>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
         <main className="flex-1">
-          <HeroSection onOpenCommandPalette={() => setCommandOpen(true)} />
-          <BentoShowcase
-            edgeStatus={edgeStatus}
-            pingHistory={pingHistory}
-            isPinging={isPinging}
-            onPingEdge={() => handlePingEdge(true)}
-            liveCount={liveCount}
-            liveConnected={liveConnected}
-            lastPulse={lastPulse}
-            onSendPulse={handleSendPulse}
-            ideaCategory={ideaCategory}
-            onSelectIdeaCategory={handleSelectCategory}
-            currentIdea={currentIdea}
-            isGeneratingIdea={isGeneratingIdea}
-            onGenerateIdea={(cat) => handleGenerateIdea(cat, true)}
-            accentPref={accentPref}
-            onChangeAccent={setAccentPref}
-            checkins={checkins}
-            isRefreshingCheckins={isRefreshingCheckins}
-            isSubmittingCheckin={isSubmittingCheckin}
-            onRefreshCheckins={() => handleRefreshCheckins(true)}
-            onSubmitCheckin={handleSubmitCheckin}
-            shortLinks={shortLinks}
-            isAdminUnlocked={isAdminUnlocked}
+          <HeroSection
             siteStatus={siteStatus}
-            onUpdateStatus={handleUpdateStatus}
-            onTestDiscord={handleTestDiscord}
-            onDeleteCheckin={handleDeleteCheckin}
-            onCreateLink={handleCreateLink}
-            onDeleteLink={handleDeleteLink}
-            onLockAdmin={handleLockAdmin}
+            onOpenCommandPalette={() => setCommandOpen(true)}
           />
+
+          <section className="mx-auto max-w-5xl px-4 pb-20 sm:px-6 sm:pb-28">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:gap-6">
+              <PixelCanvasCard
+                canvas={canvas}
+                liveConnected={liveConnected}
+                liveCount={liveCount}
+                onPaintCell={handlePaintCell}
+              />
+
+              <CheckinCard
+                checkins={checkins}
+                isRefreshing={isRefreshingCheckins}
+                isSubmitting={isSubmittingCheckin}
+                isAdminUnlocked={isAdminUnlocked}
+                onRefresh={() => void handleRefreshCheckins(true)}
+                onSubmitCheckin={handleSubmitCheckin}
+                onDeleteCheckin={(id) => handleDeleteCheckin(id)}
+              />
+            </div>
+          </section>
         </main>
 
         <Footer />
+
+        <SettingsDrawer
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+          focusAdminSection={focusAdminInDrawer}
+          accentPref={accentPref}
+          onChangeAccent={setAccentPref}
+          canInstallPWA={pwa.canInstall}
+          isPWAInstalled={pwa.isInstalled}
+          isIOS={pwa.isIOS}
+          onInstallPWA={handleInstallPWA}
+          siteStatus={siteStatus}
+          totalCheckins={checkins?.totalCount ?? 0}
+          isLiveMode={isLiveMode}
+          isAdminUnlocked={isAdminUnlocked}
+          onVerifyPin={handleVerifyAdmin}
+          onLockAdmin={handleLockAdmin}
+          onUpdateStatus={handleUpdateStatus}
+          onClearCanvas={handleClearCanvas}
+          onClearCheckins={() => handleDeleteCheckin()}
+          onTestDiscord={handleTestDiscord}
+        />
 
         <CommandPalette
           open={commandOpen}
           onOpenChange={setCommandOpen}
           isAdminUnlocked={isAdminUnlocked}
-          onPingEdge={() => handlePingEdge(true)}
-          onSendPulse={handleSendPulse}
-          onForgeIdea={() => handleGenerateIdea(ideaCategory, true)}
+          canInstallPWA={pwa.canInstall}
           onCheckInDevice={() => handleSubmitCheckin('Checked in via ⌘K')}
-          onOpenAdmin={handleOpenAdminOrScroll}
+          onOpenSettings={handleOpenSettings}
+          onInstallPWA={handleInstallPWA}
           onChangeAccent={setAccentPref}
-        />
-
-        <AdminPinModal
-          open={adminModalOpen}
-          onOpenChange={setAdminModalOpen}
-          onVerifyPin={handleVerifyAdmin}
         />
 
         <Toaster

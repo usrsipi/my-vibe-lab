@@ -1,32 +1,4 @@
-import {
-  IdeaCategory,
-  PREVIEW_FALLBACK_IDEAS,
-} from '../data/portfolioData';
-
-export interface EdgeTelemetryResponse {
-  ok: boolean;
-  colo: string;
-  city: string;
-  country: string;
-  timezone: string;
-  protocol: string;
-  serverTime: string;
-  runtime: string;
-  latencyMs: number;
-  mode: 'live' | 'preview';
-}
-
-export interface IdeaApiResponse {
-  ok: boolean;
-  id: string;
-  category: IdeaCategory;
-  title: string;
-  summary: string;
-  stack: string[];
-  difficulty: string;
-  generatedAt: string;
-  mode: 'live' | 'preview';
-}
+import { CANVAS_CELLS } from '../types/hub';
 
 export interface CheckinEntry {
   id: string;
@@ -45,6 +17,7 @@ export interface CheckinsResponse {
   recent: CheckinEntry[];
   mode: 'live' | 'preview';
   discordNotified?: boolean;
+  error?: string;
 }
 
 export interface SiteStatusResponse {
@@ -54,38 +27,46 @@ export interface SiteStatusResponse {
   mode: 'live' | 'preview';
 }
 
-export interface ShortLink {
-  slug: string;
-  url: string;
-  clicks: number;
-  createdAt: string;
-}
-
-export interface LinksResponse {
+export interface WeatherResponse {
   ok: boolean;
-  kvConnected: boolean;
-  links: ShortLink[];
+  city: string;
+  tempC: number;
+  condition: string;
+  weatherCode: number;
+  windKmh: number;
   mode: 'live' | 'preview';
 }
 
 const PREVIEW_CHECKINS_KEY = 'sv-preview-checkins';
 const PREVIEW_STATUS_KEY = 'sv-preview-status';
-const PREVIEW_LINKS_KEY = 'sv-preview-links';
+const PREVIEW_CANVAS_KEY = 'sv-preview-canvas';
 
-const DEFAULT_PREVIEW_LINKS: ShortLink[] = [
-  {
-    slug: 'github',
-    url: 'https://github.com',
-    clicks: 12,
-    createdAt: '2026-11-28T00:00:00.000Z',
-  },
-  {
-    slug: 'yt',
-    url: 'https://youtube.com',
-    clicks: 7,
-    createdAt: '2026-11-28T00:00:00.000Z',
-  },
-];
+export function createEmptyCanvas(): string[] {
+  return Array.from({ length: CANVAS_CELLS }, () => '');
+}
+
+export function readPreviewCanvas(): string[] {
+  try {
+    const raw = localStorage.getItem(PREVIEW_CANVAS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length === CANVAS_CELLS) {
+        return parsed.map((c) => (typeof c === 'string' ? c : ''));
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return createEmptyCanvas();
+}
+
+export function savePreviewCanvas(canvas: string[]): void {
+  try {
+    localStorage.setItem(PREVIEW_CANVAS_KEY, JSON.stringify(canvas));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function detectClientDevice(): string {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
@@ -117,119 +98,38 @@ function readPreviewCheckins(): { totalCount: number; recent: CheckinEntry[] } {
   return { totalCount: 0, recent: [] };
 }
 
-function readPreviewLinks(): ShortLink[] {
+export async function fetchWeather(): Promise<WeatherResponse> {
   try {
-    const raw = localStorage.getItem(PREVIEW_LINKS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return DEFAULT_PREVIEW_LINKS;
-}
-
-export async function fetchEdgeTelemetry(): Promise<EdgeTelemetryResponse> {
-  const start = performance.now();
-
-  try {
-    const response = await fetch('/api/edge', {
+    const response = await fetch('/api/weather', {
       method: 'GET',
-      cache: 'no-store',
       headers: { Accept: 'application/json' },
     });
-
     const contentType = response.headers.get('content-type') ?? '';
     if (response.ok && contentType.includes('application/json')) {
       const data = await response.json();
       if (data && data.ok) {
-        const latencyMs = Math.max(1, Math.round(performance.now() - start));
         return {
           ok: true,
-          colo: String(data.colo ?? 'EDGE'),
-          city: String(data.city ?? 'Cloudflare Edge'),
-          country: String(data.country ?? 'Global'),
-          timezone: String(data.timezone ?? 'UTC'),
-          protocol: String(data.protocol ?? 'HTTP/2'),
-          serverTime: String(data.serverTime ?? new Date().toISOString()),
-          runtime: String(data.runtime ?? 'Cloudflare Workers'),
-          latencyMs,
+          city: String(data.city ?? 'Auckland'),
+          tempC: Number(data.tempC ?? 19),
+          condition: String(data.condition ?? 'Mostly Clear'),
+          weatherCode: Number(data.weatherCode ?? 1),
+          windKmh: Number(data.windKmh ?? 12),
           mode: 'live',
         };
       }
     }
   } catch {
-    // Fall back gracefully in local Vite preview
+    // Preview fallback
   }
-
-  const latencyMs = Math.max(1, Math.round(performance.now() - start));
-  const localTz =
-    Intl.DateTimeFormat().resolvedOptions().timeZone || 'Pacific/Auckland';
 
   return {
     ok: true,
-    colo: 'AKL',
     city: 'Auckland',
-    country: 'NZ',
-    timezone: localTz,
-    protocol: 'HTTP/2',
-    serverTime: new Date().toISOString(),
-    runtime: 'Preview Fallback Mode',
-    latencyMs,
-    mode: 'preview',
-  };
-}
-
-export async function generateBackendIdea(
-  category: IdeaCategory,
-  excludeId?: string
-): Promise<IdeaApiResponse> {
-  try {
-    const response = await fetch('/api/idea', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({ category, excludeId }),
-    });
-
-    const contentType = response.headers.get('content-type') ?? '';
-    if (response.ok && contentType.includes('application/json')) {
-      const data = await response.json();
-      if (data && data.ok) {
-        return {
-          ok: true,
-          id: String(data.id),
-          category: (data.category as IdeaCategory) ?? category,
-          title: String(data.title),
-          summary: String(data.summary),
-          stack: Array.isArray(data.stack) ? data.stack.map(String) : [],
-          difficulty: String(data.difficulty ?? 'Medium · 3d'),
-          generatedAt: String(data.generatedAt ?? new Date().toISOString()),
-          mode: 'live',
-        };
-      }
-    }
-  } catch {
-    // Fall back gracefully in local Vite preview
-  }
-
-  const pool = PREVIEW_FALLBACK_IDEAS[category];
-  const filtered = excludeId ? pool.filter((i) => i.id !== excludeId) : pool;
-  const candidates = filtered.length > 0 ? filtered : pool;
-  const picked = candidates[Math.floor(Math.random() * candidates.length)];
-
-  return {
-    ok: true,
-    id: picked.id,
-    category,
-    title: picked.title,
-    summary: picked.summary,
-    stack: picked.stack,
-    difficulty: picked.difficulty,
-    generatedAt: new Date().toISOString(),
+    tempC: 19,
+    condition: 'Mostly Clear',
+    weatherCode: 1,
+    windKmh: 12,
     mode: 'preview',
   };
 }
@@ -283,8 +183,19 @@ export async function postCheckin(note?: string): Promise<CheckinsResponse> {
     });
 
     const contentType = response.headers.get('content-type') ?? '';
-    if (response.ok && contentType.includes('application/json')) {
+    if (contentType.includes('application/json')) {
       const data = await response.json();
+      if (!response.ok) {
+        const existing = readPreviewCheckins();
+        return {
+          ok: false,
+          kvConnected: false,
+          totalCount: existing.totalCount,
+          recent: existing.recent,
+          mode: 'live',
+          error: String(data?.error ?? 'Unable to check in right now.'),
+        };
+      }
       if (data && data.ok) {
         return {
           ok: true,
@@ -335,7 +246,7 @@ export async function postCheckin(note?: string): Promise<CheckinsResponse> {
 export async function deleteCheckins(
   pin: string,
   id?: string
-): Promise<CheckinsResponse & { error?: string }> {
+): Promise<CheckinsResponse> {
   try {
     const url = id
       ? `/api/checkins?id=${encodeURIComponent(id)}`
@@ -525,6 +436,38 @@ export async function updateAdminStatus(
   };
 }
 
+export async function clearPixelCanvas(
+  pin: string
+): Promise<{ ok: boolean; mode: 'live' | 'preview'; error?: string }> {
+  try {
+    const response = await fetch('/api/admin/clear-canvas', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'x-admin-pin': pin,
+      },
+    });
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType.includes('application/json')) {
+      const data = await response.json();
+      if (response.ok && data?.ok) {
+        return { ok: true, mode: 'live' };
+      }
+      return {
+        ok: false,
+        mode: 'live',
+        error: String(data?.error ?? 'Failed to clear canvas.'),
+      };
+    }
+  } catch {
+    // Preview fallback
+  }
+
+  const empty = createEmptyCanvas();
+  savePreviewCanvas(empty);
+  return { ok: true, mode: 'preview' };
+}
+
 export async function testDiscordWebhook(
   pin: string
 ): Promise<{ ok: boolean; mode: 'live' | 'preview'; error?: string }> {
@@ -553,174 +496,4 @@ export async function testDiscordWebhook(
   }
 
   return { ok: true, mode: 'preview' };
-}
-
-export async function fetchShortLinks(): Promise<LinksResponse> {
-  try {
-    const response = await fetch('/api/links', {
-      method: 'GET',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
-    });
-    const contentType = response.headers.get('content-type') ?? '';
-    if (response.ok && contentType.includes('application/json')) {
-      const data = await response.json();
-      if (data && data.ok) {
-        return {
-          ok: true,
-          kvConnected: Boolean(data.kvConnected),
-          links: Array.isArray(data.links) ? data.links : [],
-          mode: 'live',
-        };
-      }
-    }
-  } catch {
-    // Preview fallback
-  }
-
-  return {
-    ok: true,
-    kvConnected: false,
-    links: readPreviewLinks(),
-    mode: 'preview',
-  };
-}
-
-export async function createShortLink(
-  pin: string,
-  slug: string,
-  url: string
-): Promise<LinksResponse & { error?: string }> {
-  const cleanSlug = slug.trim().toLowerCase().replace(/^\/+|\/+$/g, '');
-  const cleanUrl = url.trim();
-
-  try {
-    const response = await fetch('/api/admin/links', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'x-admin-pin': pin,
-      },
-      body: JSON.stringify({ slug: cleanSlug, url: cleanUrl }),
-    });
-    const contentType = response.headers.get('content-type') ?? '';
-    if (contentType.includes('application/json')) {
-      const data = await response.json();
-      if (!response.ok) {
-        return {
-          ok: false,
-          kvConnected: false,
-          links: [],
-          mode: 'live',
-          error: String(data?.error ?? 'Failed to save link.'),
-        };
-      }
-      return {
-        ok: true,
-        kvConnected: true,
-        links: Array.isArray(data.links) ? data.links : [],
-        mode: 'live',
-      };
-    }
-  } catch {
-    // Preview fallback
-  }
-
-  if (!/^[a-z0-9-]{1,32}$/.test(cleanSlug)) {
-    return {
-      ok: false,
-      kvConnected: false,
-      links: readPreviewLinks(),
-      mode: 'preview',
-      error: 'Slug must be 1–32 lowercase letters, numbers, or hyphens.',
-    };
-  }
-
-  try {
-    new URL(cleanUrl);
-  } catch {
-    return {
-      ok: false,
-      kvConnected: false,
-      links: readPreviewLinks(),
-      mode: 'preview',
-      error: 'Please enter a valid http/https URL.',
-    };
-  }
-
-  const current = readPreviewLinks();
-  const next: ShortLink = {
-    slug: cleanSlug,
-    url: cleanUrl,
-    clicks: 0,
-    createdAt: new Date().toISOString(),
-  };
-  const updated = [next, ...current.filter((l) => l.slug !== cleanSlug)];
-
-  try {
-    localStorage.setItem(PREVIEW_LINKS_KEY, JSON.stringify(updated));
-  } catch {
-    // Ignore storage errors
-  }
-
-  return {
-    ok: true,
-    kvConnected: false,
-    links: updated,
-    mode: 'preview',
-  };
-}
-
-export async function deleteShortLink(
-  pin: string,
-  slug: string
-): Promise<LinksResponse & { error?: string }> {
-  try {
-    const response = await fetch(
-      `/api/admin/links?slug=${encodeURIComponent(slug)}`,
-      {
-        method: 'DELETE',
-        headers: {
-          Accept: 'application/json',
-          'x-admin-pin': pin,
-        },
-      }
-    );
-    const contentType = response.headers.get('content-type') ?? '';
-    if (contentType.includes('application/json')) {
-      const data = await response.json();
-      if (!response.ok) {
-        return {
-          ok: false,
-          kvConnected: false,
-          links: [],
-          mode: 'live',
-          error: String(data?.error ?? 'Failed to delete link.'),
-        };
-      }
-      return {
-        ok: true,
-        kvConnected: true,
-        links: Array.isArray(data.links) ? data.links : [],
-        mode: 'live',
-      };
-    }
-  } catch {
-    // Preview fallback
-  }
-
-  const updated = readPreviewLinks().filter((l) => l.slug !== slug);
-  try {
-    localStorage.setItem(PREVIEW_LINKS_KEY, JSON.stringify(updated));
-  } catch {
-    // Ignore storage errors
-  }
-
-  return {
-    ok: true,
-    kvConnected: false,
-    links: updated,
-    mode: 'preview',
-  };
 }

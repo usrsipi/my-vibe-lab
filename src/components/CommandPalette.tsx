@@ -1,32 +1,29 @@
 import { Command } from 'cmdk';
 import {
-  Activity,
   ArrowRight,
   Copy,
-  Link2,
+  Download,
   Lock,
   Palette,
-  Send,
+  Settings,
   Smartphone,
   Terminal,
-  Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   ACCENT_OPTIONS,
   AccentPreference,
   PROFILE,
-} from '../data/portfolioData';
+} from '../types/hub';
 
 interface CommandPaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   isAdminUnlocked: boolean;
-  onPingEdge: () => Promise<void>;
-  onSendPulse: () => void;
-  onForgeIdea: () => Promise<void>;
+  canInstallPWA: boolean;
   onCheckInDevice: () => Promise<void>;
-  onOpenAdmin: () => void;
+  onOpenSettings: (focusAdmin?: boolean) => void;
+  onInstallPWA: () => Promise<void>;
   onChangeAccent: (accent: AccentPreference) => void;
 }
 
@@ -34,11 +31,10 @@ export function CommandPalette({
   open,
   onOpenChange,
   isAdminUnlocked,
-  onPingEdge,
-  onSendPulse,
-  onForgeIdea,
+  canInstallPWA,
   onCheckInDevice,
-  onOpenAdmin,
+  onOpenSettings,
+  onInstallPWA,
   onChangeAccent,
 }: CommandPaletteProps) {
   const jumpTo = (selector: string) => {
@@ -47,33 +43,11 @@ export function CommandPalette({
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
-  const handlePingAction = () => {
-    onOpenChange(false);
-    void onPingEdge();
-  };
-
-  const handlePulseAction = () => {
-    onOpenChange(false);
-    onSendPulse();
-  };
-
-  const handleForgeAction = () => {
-    onOpenChange(false);
-    const el = document.querySelector('#idea-forge');
-    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    void onForgeIdea();
-  };
-
   const handleCheckInAction = () => {
     onOpenChange(false);
     const el = document.querySelector('#device-checkins');
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     void onCheckInDevice();
-  };
-
-  const handleAdminAction = () => {
-    onOpenChange(false);
-    onOpenAdmin();
   };
 
   const handleCopyEmail = async () => {
@@ -88,13 +62,12 @@ export function CommandPalette({
     }
   };
 
-  const handleCopyHandle = async () => {
+  const handleCopyBadgeUrl = async () => {
     onOpenChange(false);
+    const badgeUrl = `${window.location.origin}/badge.svg`;
     try {
-      await navigator.clipboard.writeText(PROFILE.handle);
-      toast.success('Copied handle to clipboard', {
-        description: PROFILE.handle,
-      });
+      await navigator.clipboard.writeText(badgeUrl);
+      toast.success('Copied live badge URL', { description: badgeUrl });
     } catch {
       toast.error('Clipboard permission unavailable');
     }
@@ -118,7 +91,7 @@ export function CommandPalette({
         <div className="flex items-center gap-2.5 border-b border-white/[0.08] px-3.5">
           <Terminal className="h-4 w-4 shrink-0 text-[#A1A1AA]" aria-hidden="true" />
           <Command.Input
-            placeholder="Type a command or search sections…"
+            placeholder="Type a command or jump to a section…"
             className="h-12 w-full bg-transparent text-sm text-[#FAFAFA] placeholder:text-zinc-500 focus:outline-none"
           />
           <kbd className="rounded border border-white/[0.1] bg-[#09090B] px-1.5 py-0.5 font-mono text-[10px] text-[#A1A1AA]">
@@ -131,103 +104,88 @@ export function CommandPalette({
             No matching commands found.
           </Command.Empty>
 
-          <Command.Group heading="Sections">
-            <Command.Item onSelect={() => jumpTo('#edge-telemetry')}>
+          <Command.Group heading="Workspace">
+            <Command.Item onSelect={() => jumpTo('#pixel-canvas')}>
               <span className="flex items-center gap-2">
                 <ArrowRight className="h-3.5 w-3.5 text-[#A1A1AA]" />
-                <span>Jump to Live Edge Telemetry</span>
+                <span>Jump to Live Pixel Canvas</span>
               </span>
-              <span className="font-mono text-[10px] text-zinc-500">#edge</span>
-            </Command.Item>
-
-            <Command.Item onSelect={() => jumpTo('#experiments')}>
-              <span className="flex items-center gap-2">
-                <ArrowRight className="h-3.5 w-3.5 text-[#A1A1AA]" />
-                <span>Jump to Featured Experiments</span>
-              </span>
-              <span className="font-mono text-[10px] text-zinc-500">#work</span>
-            </Command.Item>
-
-            <Command.Item onSelect={() => jumpTo('#idea-forge')}>
-              <span className="flex items-center gap-2">
-                <ArrowRight className="h-3.5 w-3.5 text-[#A1A1AA]" />
-                <span>Jump to Backend Idea Forge</span>
-              </span>
-              <span className="font-mono text-[10px] text-zinc-500">#idea</span>
+              <span className="font-mono text-[10px] text-zinc-500">12×12</span>
             </Command.Item>
 
             <Command.Item onSelect={() => jumpTo('#device-checkins')}>
               <span className="flex items-center gap-2">
                 <ArrowRight className="h-3.5 w-3.5 text-[#A1A1AA]" />
-                <span>Jump to Cross-Device Check-Ins</span>
+                <span>Jump to Cross-Device Check-In Feed</span>
               </span>
-              <span className="font-mono text-[10px] text-zinc-500">#kv</span>
-            </Command.Item>
-
-            <Command.Item onSelect={() => jumpTo('#short-links')}>
-              <span className="flex items-center gap-2">
-                <Link2 className="h-3.5 w-3.5 text-[#A1A1AA]" />
-                <span>Jump to Short Links (/go/*)</span>
-              </span>
-              <span className="font-mono text-[10px] text-zinc-500">/go</span>
+              <span className="font-mono text-[10px] text-zinc-500">KV</span>
             </Command.Item>
           </Command.Group>
 
-          <Command.Group heading="Live & Edge Actions">
-            <Command.Item onSelect={handlePulseAction}>
+          <Command.Group heading="Actions">
+            <Command.Item onSelect={handleCheckInAction}>
               <span className="flex items-center gap-2">
-                <Zap className="h-3.5 w-3.5 text-emerald-400" />
-                <span>Send Live Pulse ⚡ (All Devices)</span>
-              </span>
-              <span className="font-mono text-[10px] text-zinc-500">WSS</span>
-            </Command.Item>
-
-            <Command.Item onSelect={handlePingAction}>
-              <span className="flex items-center gap-2">
-                <Activity className="h-3.5 w-3.5 text-[var(--accent-text)]" />
-                <span>Ping Cloudflare Edge (/api/edge)</span>
-              </span>
-              <span className="font-mono text-[10px] text-zinc-500">GET</span>
-            </Command.Item>
-
-            <Command.Item onSelect={handleForgeAction}>
-              <span className="flex items-center gap-2">
-                <Send className="h-3.5 w-3.5 text-[var(--accent-text)]" />
-                <span>Forge Project Idea (/api/idea)</span>
+                <Smartphone className="h-3.5 w-3.5 text-[var(--accent-text)]" />
+                <span>Check In Current Device</span>
               </span>
               <span className="font-mono text-[10px] text-zinc-500">POST</span>
             </Command.Item>
 
-            <Command.Item onSelect={handleCheckInAction}>
+            <Command.Item
+              onSelect={() => {
+                onOpenChange(false);
+                onOpenSettings(false);
+              }}
+            >
               <span className="flex items-center gap-2">
-                <Smartphone className="h-3.5 w-3.5 text-[var(--accent-text)]" />
-                <span>Check In Current Device (/api/checkin)</span>
+                <Settings className="h-3.5 w-3.5 text-[#A1A1AA]" />
+                <span>Open Settings Drawer</span>
               </span>
-              <span className="font-mono text-[10px] text-zinc-500">KV</span>
+              <span className="font-mono text-[10px] text-zinc-500">Drawer</span>
             </Command.Item>
 
-            <Command.Item onSelect={handleAdminAction}>
+            <Command.Item
+              onSelect={() => {
+                onOpenChange(false);
+                onOpenSettings(true);
+              }}
+            >
               <span className="flex items-center gap-2">
                 <Lock className="h-3.5 w-3.5 text-[var(--accent-text)]" />
                 <span>
-                  {isAdminUnlocked ? 'Admin Mode (Open Panel)' : 'Admin Mode (Enter PIN)'}
+                  {isAdminUnlocked ? 'Admin Mode (Manage)' : 'Admin Mode (Enter PIN)'}
                 </span>
               </span>
               <span className="font-mono text-[10px] text-zinc-500">ADMIN</span>
+            </Command.Item>
+
+            {canInstallPWA && (
+              <Command.Item
+                onSelect={() => {
+                  onOpenChange(false);
+                  void onInstallPWA();
+                }}
+              >
+                <span className="flex items-center gap-2">
+                  <Download className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>Install App (PWA)</span>
+                </span>
+                <span className="font-mono text-[10px] text-zinc-500">App</span>
+              </Command.Item>
+            )}
+
+            <Command.Item onSelect={() => void handleCopyBadgeUrl()}>
+              <span className="flex items-center gap-2">
+                <Copy className="h-3.5 w-3.5 text-[#A1A1AA]" />
+                <span>Copy Live Status Badge URL (/badge.svg)</span>
+              </span>
+              <span className="font-mono text-[10px] text-zinc-500">SVG</span>
             </Command.Item>
 
             <Command.Item onSelect={() => void handleCopyEmail()}>
               <span className="flex items-center gap-2">
                 <Copy className="h-3.5 w-3.5 text-[#A1A1AA]" />
                 <span>Copy Email ({PROFILE.email})</span>
-              </span>
-              <span className="font-mono text-[10px] text-zinc-500">Clipboard</span>
-            </Command.Item>
-
-            <Command.Item onSelect={() => void handleCopyHandle()}>
-              <span className="flex items-center gap-2">
-                <Copy className="h-3.5 w-3.5 text-[#A1A1AA]" />
-                <span>Copy Handle ({PROFILE.handle})</span>
               </span>
               <span className="font-mono text-[10px] text-zinc-500">Clipboard</span>
             </Command.Item>

@@ -1,4 +1,10 @@
+interface DurableObjectStorage {
+  get: <T = unknown>(key: string) => Promise<T | undefined>;
+  put: (key: string, value: unknown) => Promise<void>;
+}
+
 interface DurableObjectCtx {
+  storage: DurableObjectStorage;
   acceptWebSocket: (ws: WebSocket, tags?: string[]) => void;
   getWebSockets: (tag?: string) => WebSocket[];
 }
@@ -7,27 +13,23 @@ declare const WebSocketPair: {
   new (): { 0: WebSocket; 1: WebSocket };
 };
 
+interface KVNamespaceLike {
+  get: (key: string) => Promise<string | null>;
+  put: (key: string, value: string, options?: { expirationTtl?: number }) => Promise<void>;
+  delete?: (key: string) => Promise<void>;
+}
+
 interface Env {
   ASSETS: {
     fetch: (req: Request) => Promise<Response>;
   };
-  VIBE_KV?: {
-    get: (key: string) => Promise<string | null>;
-    put: (key: string, value: string) => Promise<void>;
-  };
+  VIBE_KV?: KVNamespaceLike;
   DISCORD_WEBHOOK_URL?: string;
   ADMIN_PIN?: string;
-  LIVE_ROOM?: any;
-}
-
-type IdeaCategory = 'SaaS' | 'AI Tool' | 'Developer Utility';
-
-interface IdeaTemplate {
-  id: string;
-  title: string;
-  summary: string;
-  stack: string[];
-  difficulty: 'Low · 1d' | 'Medium · 3d' | 'High · 1w';
+  LIVE_ROOM?: {
+    idFromName: (name: string) => unknown;
+    get: (id: unknown) => { fetch: (req: Request) => Promise<Response> };
+  };
 }
 
 interface CheckinEntry {
@@ -50,128 +52,25 @@ interface SiteStatusData {
   updatedAt: string | null;
 }
 
-interface ShortLink {
-  slug: string;
-  url: string;
-  clicks: number;
-  createdAt: string;
-}
-
 const VISITS_KV_KEY = 'visits_data';
 const STATUS_KV_KEY = 'site_status';
-const LINKS_KV_KEY = 'short_links';
 const DEFAULT_STATUS_TEXT = 'Available / Building';
+const CANVAS_CELLS = 144; // 12x12 pixel grid
+const CANVAS_STORAGE_KEY = 'canvas';
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
-const ALLOWED_CATEGORIES: readonly IdeaCategory[] = [
-  'SaaS',
-  'AI Tool',
-  'Developer Utility',
-];
+function createEmptyCanvas(): string[] {
+  return Array.from({ length: CANVAS_CELLS }, () => '');
+}
 
-const IDEA_CATALOG: Record<IdeaCategory, IdeaTemplate[]> = {
-  SaaS: [
-    {
-      id: 'saas-101',
-      title: 'Edge Feature Flag & Rollout Ledger',
-      summary:
-        'Sub-millisecond flag evaluator served from Workers KV with deterministic percentage rollouts and immutable audit diffs.',
-      stack: ['Cloudflare Workers', 'Workers KV', 'React 19', 'TypeScript'],
-      difficulty: 'Medium · 3d',
-    },
-    {
-      id: 'saas-102',
-      title: 'Changelog-to-Release Digest Studio',
-      summary:
-        'Ingests merged pull request titles and ships a clean Linear-style public changelog with RSS and Slack webhook dispatch.',
-      stack: ['Workers', 'D1 SQLite', 'Tailwind CSS', 'Webhooks'],
-      difficulty: 'Medium · 3d',
-    },
-    {
-      id: 'saas-103',
-      title: 'Zero-Bloat Uptime & Colo Probe',
-      summary:
-        'Multi-region HTTP latency checker tracking TTFB percentiles across edge PoPs with crisp Sparkline incident timelines.',
-      stack: ['Workers Cron', 'Durable Objects', 'TypeScript', 'Chart Primitives'],
-      difficulty: 'High · 1w',
-    },
-    {
-      id: 'saas-104',
-      title: 'Minimalist Invoice & Retainer Portal',
-      summary:
-        'Single-URL client billing workspace with instant PDF print layout, time-block ledger, and zero-login signed links.',
-      stack: ['React', 'Web Crypto API', 'Workers', 'CSS Print'],
-      difficulty: 'Low · 1d',
-    },
-  ],
-  'AI Tool': [
-    {
-      id: 'ai-201',
-      title: 'Structured Prompt Diff & Eval Bench',
-      summary:
-        'Side-by-side schema validator comparing JSON outputs across prompt revisions with latency and token-cost tracking.',
-      stack: ['Workers AI', 'JSON Schema', 'React', 'JetBrains Mono'],
-      difficulty: 'Medium · 3d',
-    },
-    {
-      id: 'ai-202',
-      title: 'Semantic Docs Command Search',
-      summary:
-        'Cmd+K vector retrieval bar that indexes markdown repositories into compact embeddings for instant inline answers.',
-      stack: ['Vectorize', 'cmdk', 'Cloudflare Workers', 'MDX'],
-      difficulty: 'High · 1w',
-    },
-    {
-      id: 'ai-203',
-      title: 'Release Note Tone Normalizer',
-      summary:
-        'Transforms rough engineering commit messages into crisp, user-facing release notes aligned to a strict house style guide.',
-      stack: ['Edge Inference', 'TypeScript', 'Clipboard API', 'Sonner'],
-      difficulty: 'Low · 1d',
-    },
-    {
-      id: 'ai-204',
-      title: 'SQL Query Explainer & Index Advisor',
-      summary:
-        'Pastes EXPLAIN ANALYZE plans and highlights sequential scans with copyable composite index recommendations.',
-      stack: ['Workers', 'AST Parser', 'React', 'Tailwind CSS'],
-      difficulty: 'Medium · 3d',
-    },
-  ],
-  'Developer Utility': [
-    {
-      id: 'dev-301',
-      title: 'HTTP Header & TLS Inspector',
-      summary:
-        'Inspects live CORS, CSP, and Cache-Control directives from the nearest Cloudflare PoP with one-click fix snippets.',
-      stack: ['Cloudflare Workers', 'Fetch API', 'TypeScript', 'cmdk'],
-      difficulty: 'Low · 1d',
-    },
-    {
-      id: 'dev-302',
-      title: 'OKLCH Dark Surface Token Generator',
-      summary:
-        'Generates accessible obsidian and zinc surface steps with hairline border opacities and copyable Tailwind v4 CSS variables.',
-      stack: ['OKLCH Color Math', 'React', 'Tailwind v4', 'LocalStorage'],
-      difficulty: 'Low · 1d',
-    },
-    {
-      id: 'dev-303',
-      title: 'Webhook Payload Replay Tunnel',
-      summary:
-        'Captures incoming signed JSON webhooks at the edge and replays them cleanly against localhost with full header diffs.',
-      stack: ['Workers', 'Durable Objects', 'WebSockets', 'TypeScript'],
-      difficulty: 'High · 1w',
-    },
-    {
-      id: 'dev-304',
-      title: 'Cron Expression Visualizer & Next-Run Simulator',
-      summary:
-        'Parses 5-field Wrangler cron schedules and previews the next 20 UTC and local execution timestamps in tabular mono.',
-      stack: ['TypeScript', 'Intl.DateTimeFormat', 'React', 'Framer Motion'],
-      difficulty: 'Low · 1d',
-    },
-  ],
-};
+function normalizeCanvas(raw: unknown): string[] {
+  if (!Array.isArray(raw) || raw.length !== CANVAS_CELLS) {
+    return createEmptyCanvas();
+  }
+  return raw.map((cell) =>
+    typeof cell === 'string' && HEX_COLOR_RE.test(cell) ? cell : ''
+  );
+}
 
 export class LiveRoom {
   private ctx: DurableObjectCtx;
@@ -182,6 +81,11 @@ export class LiveRoom {
     this.env = env;
   }
 
+  private async getCanvas(): Promise<string[]> {
+    const stored = await this.ctx.storage.get<unknown>(CANVAS_STORAGE_KEY);
+    return normalizeCanvas(stored);
+  }
+
   private broadcast(payload: unknown, exclude?: WebSocket): void {
     const message = JSON.stringify(payload);
     const sockets = this.ctx.getWebSockets();
@@ -190,12 +94,22 @@ export class LiveRoom {
       try {
         socket.send(message);
       } catch {
-        // Ignore broken sockets during broadcast
+        // Ignore disconnected sockets during broadcast
       }
     }
   }
 
   async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+
+    // Internal reset endpoint triggered by POST /api/admin/clear-canvas
+    if (url.pathname === '/reset-canvas' && request.method === 'POST') {
+      const emptyCanvas = createEmptyCanvas();
+      await this.ctx.storage.put(CANVAS_STORAGE_KEY, emptyCanvas);
+      this.broadcast({ type: 'canvas_reset', canvas: emptyCanvas });
+      return jsonResponse({ ok: true, canvas: emptyCanvas });
+    }
+
     const upgradeHeader = request.headers.get('Upgrade');
     if (!upgradeHeader || upgradeHeader.toLowerCase() !== 'websocket') {
       return new Response('Expected Upgrade: websocket', { status: 426 });
@@ -207,8 +121,22 @@ export class LiveRoom {
 
     this.ctx.acceptWebSocket(server);
 
+    const canvas = await this.getCanvas();
     const activeCount = this.ctx.getWebSockets().length;
-    this.broadcast({ type: 'presence', count: activeCount });
+
+    try {
+      server.send(
+        JSON.stringify({
+          type: 'init',
+          count: activeCount,
+          canvas,
+        })
+      );
+    } catch {
+      // Ignore send error on immediate disconnect
+    }
+
+    this.broadcast({ type: 'presence', count: activeCount }, server);
 
     return new Response(null, { status: 101, webSocket: client } as any);
   }
@@ -216,17 +144,34 @@ export class LiveRoom {
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (typeof message !== 'string') return;
     try {
-      const data = JSON.parse(message) as { type?: string; device?: string };
-      if (data?.type === 'pulse') {
-        const device =
-          typeof data.device === 'string' && data.device.trim()
-            ? data.device.trim().slice(0, 48)
-            : 'Web Device';
-        this.broadcast({
-          type: 'pulse',
-          device,
-          at: new Date().toISOString(),
-        });
+      const data = JSON.parse(message) as {
+        type?: string;
+        index?: number;
+        color?: string;
+      };
+
+      if (data?.type === 'paint') {
+        const index = data.index;
+        const color = typeof data.color === 'string' ? data.color.trim() : '';
+
+        if (
+          typeof index !== 'number' ||
+          !Number.isInteger(index) ||
+          index < 0 ||
+          index >= CANVAS_CELLS
+        ) {
+          return;
+        }
+        if (color !== '' && !HEX_COLOR_RE.test(color)) {
+          return;
+        }
+
+        const canvas = await this.getCanvas();
+        if (canvas[index] === color) return;
+
+        canvas[index] = color;
+        await this.ctx.storage.put(CANVAS_STORAGE_KEY, canvas);
+        this.broadcast({ type: 'pixel', index, color });
       } else if (data?.type === 'ping') {
         ws.send(
           JSON.stringify({
@@ -261,12 +206,17 @@ export class LiveRoom {
   }
 }
 
-function jsonResponse(payload: unknown, status = 200): Response {
+function jsonResponse(
+  payload: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string>
+): Response {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      ...extraHeaders,
     },
   });
 }
@@ -283,6 +233,29 @@ function detectDevice(userAgent: string | null): string {
   if (/Windows/i.test(ua)) return 'Windows PC';
   if (/Linux/i.test(ua)) return 'Linux PC';
   return 'Web Device';
+}
+
+function getClientIp(request: Request): string {
+  const cfIp = request.headers.get('CF-Connecting-IP');
+  if (cfIp && cfIp.trim()) return cfIp.trim();
+  const forwarded = request.headers.get('X-Forwarded-For');
+  if (forwarded && forwarded.trim()) return forwarded.split(',')[0].trim();
+  return 'unknown';
+}
+
+function maskIp(ip: string): string {
+  if (!ip || ip === 'unknown') return 'unknown';
+  if (ip.includes('.')) {
+    const parts = ip.split('.');
+    if (parts.length === 4) {
+      return `${parts[0]}.${parts[1]}.*.*`;
+    }
+  }
+  if (ip.includes(':')) {
+    const parts = ip.split(':').filter(Boolean);
+    return `${parts.slice(0, 2).join(':')}:****`;
+  }
+  return `${ip.slice(0, 4)}****`;
 }
 
 function parseVisitsData(raw: string | null): VisitsData {
@@ -320,92 +293,34 @@ function parseStatusData(raw: string | null): SiteStatusData {
   }
 }
 
-function parseLinksData(raw: string | null): ShortLink[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is ShortLink =>
-        Boolean(item) &&
-        typeof item.slug === 'string' &&
-        typeof item.url === 'string' &&
-        typeof item.clicks === 'number'
-    );
-  } catch {
-    return [];
-  }
-}
-
 function isAdminAuthorized(request: Request, env: Env): boolean {
   if (!env.ADMIN_PIN || !env.ADMIN_PIN.trim()) return false;
   const headerPin = request.headers.get('x-admin-pin');
   return typeof headerPin === 'string' && headerPin === env.ADMIN_PIN;
 }
 
-function handleEdgeRequest(request: Request): Response {
-  const cf = (request as any).cf as Record<string, unknown> | undefined;
-
-  return jsonResponse({
-    ok: true,
-    colo: typeof cf?.colo === 'string' && cf.colo ? cf.colo : 'EDGE',
-    city: typeof cf?.city === 'string' && cf.city ? cf.city : 'Cloudflare Edge',
-    country: typeof cf?.country === 'string' && cf.country ? cf.country : 'Global',
-    timezone: typeof cf?.timezone === 'string' && cf.timezone ? cf.timezone : 'UTC',
-    protocol:
-      typeof cf?.httpProtocol === 'string' && cf.httpProtocol ? cf.httpProtocol : 'HTTP/2',
-    serverTime: new Date().toISOString(),
-    runtime: 'Cloudflare Workers',
-  });
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
 }
 
-async function handleIdeaRequest(request: Request): Promise<Response> {
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonResponse({ ok: false, error: 'Invalid JSON request body.' }, 400);
-  }
-
-  if (!body || typeof body !== 'object') {
-    return jsonResponse({ ok: false, error: 'Request body must be a JSON object.' }, 400);
-  }
-
-  const rawCategory = (body as Record<string, unknown>).category;
-  const excludeId = (body as Record<string, unknown>).excludeId;
-
-  if (
-    typeof rawCategory !== 'string' ||
-    !ALLOWED_CATEGORIES.includes(rawCategory as IdeaCategory)
-  ) {
-    return jsonResponse(
-      {
-        ok: false,
-        error: `Invalid category. Expected one of: ${ALLOWED_CATEGORIES.join(', ')}.`,
-      },
-      400
-    );
-  }
-
-  const category = rawCategory as IdeaCategory;
-  const pool = IDEA_CATALOG[category];
-  const filtered =
-    typeof excludeId === 'string'
-      ? pool.filter((item) => item.id !== excludeId)
-      : pool;
-  const candidates = filtered.length > 0 ? filtered : pool;
-  const selected = candidates[Math.floor(Math.random() * candidates.length)];
-
-  return jsonResponse({
-    ok: true,
-    id: selected.id,
-    category,
-    title: selected.title,
-    summary: selected.summary,
-    stack: selected.stack,
-    difficulty: selected.difficulty,
-    generatedAt: new Date().toISOString(),
-  });
+function mapWeatherCode(code: number): string {
+  if (code === 0) return 'Clear';
+  if (code === 1) return 'Mostly Clear';
+  if (code === 2) return 'Partly Cloudy';
+  if (code === 3) return 'Overcast';
+  if (code === 45 || code === 48) return 'Fog';
+  if (code >= 51 && code <= 57) return 'Drizzle';
+  if (code >= 61 && code <= 67) return 'Rain';
+  if (code >= 71 && code <= 77) return 'Snow';
+  if (code >= 80 && code <= 82) return 'Showers';
+  if (code >= 85 && code <= 86) return 'Snow Showers';
+  if (code >= 95) return 'Thunderstorm';
+  return 'Fair';
 }
 
 async function handleGetCheckins(env: Env): Promise<Response> {
@@ -430,6 +345,27 @@ async function handleGetCheckins(env: Env): Promise<Response> {
 }
 
 async function handlePostCheckin(request: Request, env: Env): Promise<Response> {
+  const clientIp = getClientIp(request);
+
+  // Rate limit: max 5 check-ins per minute per IP
+  if (env.VIBE_KV) {
+    const rlKey = `rl:checkin:${clientIp}`;
+    const rawCount = await env.VIBE_KV.get(rlKey);
+    const currentCount = rawCount ? Number.parseInt(rawCount, 10) || 0 : 0;
+    if (currentCount >= 5) {
+      return jsonResponse(
+        {
+          ok: false,
+          error: 'Rate limit exceeded: max 5 check-ins per minute. Try again shortly.',
+        },
+        429
+      );
+    }
+    await env.VIBE_KV.put(rlKey, String(currentCount + 1), {
+      expirationTtl: 60,
+    });
+  }
+
   let note = '';
   try {
     const contentType = request.headers.get('content-type') ?? '';
@@ -558,7 +494,10 @@ async function handleDeleteCheckins(
     const current = parseVisitsData(raw);
     const filtered = current.recent.filter((item) => item.id !== targetId);
     const updated: VisitsData = {
-      totalCount: Math.max(0, current.totalCount - (filtered.length < current.recent.length ? 1 : 0)),
+      totalCount: Math.max(
+        0,
+        current.totalCount - (filtered.length < current.recent.length ? 1 : 0)
+      ),
       recent: filtered,
     };
     await env.VIBE_KV.put(VISITS_KV_KEY, JSON.stringify(updated));
@@ -588,6 +527,24 @@ async function handleVerifyAdmin(request: Request, env: Env): Promise<Response> 
     );
   }
 
+  const clientIp = getClientIp(request);
+  const rlKey = `rl:admin:${clientIp}`;
+
+  // Check if IP is currently locked out (3 failed attempts within 5 minutes)
+  if (env.VIBE_KV) {
+    const rawAttempts = await env.VIBE_KV.get(rlKey);
+    const attempts = rawAttempts ? Number.parseInt(rawAttempts, 10) || 0 : 0;
+    if (attempts >= 3) {
+      return jsonResponse(
+        {
+          ok: false,
+          error: 'Too many failed PIN attempts. Locked for 5 minutes.',
+        },
+        429
+      );
+    }
+  }
+
   let pin = '';
   try {
     const body = (await request.json()) as Record<string, unknown> | null;
@@ -599,7 +556,69 @@ async function handleVerifyAdmin(request: Request, env: Env): Promise<Response> 
   }
 
   if (pin !== env.ADMIN_PIN) {
+    let nextAttempts = 1;
+    if (env.VIBE_KV) {
+      const rawAttempts = await env.VIBE_KV.get(rlKey);
+      const current = rawAttempts ? Number.parseInt(rawAttempts, 10) || 0 : 0;
+      nextAttempts = current + 1;
+      await env.VIBE_KV.put(rlKey, String(nextAttempts), {
+        expirationTtl: 300,
+      });
+    }
+
+    if (nextAttempts >= 3) {
+      if (env.DISCORD_WEBHOOK_URL) {
+        try {
+          const cf = (request as any).cf as Record<string, unknown> | undefined;
+          const city =
+            typeof cf?.city === 'string' && cf.city ? cf.city : 'Cloudflare Edge';
+          const country =
+            typeof cf?.country === 'string' && cf.country ? cf.country : 'Global';
+          const device = detectDevice(request.headers.get('user-agent'));
+          await fetch(env.DISCORD_WEBHOOK_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              embeds: [
+                {
+                  title: '⚠️ Failed Admin Login Attempt',
+                  description:
+                    '3 incorrect admin PIN attempts detected; IP locked for 5 minutes.',
+                  color: 0xef4444,
+                  fields: [
+                    { name: 'City', value: `${city}, ${country}`, inline: true },
+                    { name: 'Device', value: device, inline: true },
+                    { name: 'Masked IP', value: maskIp(clientIp), inline: true },
+                  ],
+                  timestamp: new Date().toISOString(),
+                },
+              ],
+            }),
+          });
+        } catch {
+          // Never fail response on Discord error
+        }
+      }
+
+      return jsonResponse(
+        {
+          ok: false,
+          error: 'Too many failed PIN attempts. Locked for 5 minutes.',
+        },
+        429
+      );
+    }
+
     return jsonResponse({ ok: false, error: 'Incorrect admin PIN.' }, 401);
+  }
+
+  // Successful login resets attempt counter
+  if (env.VIBE_KV) {
+    if (typeof env.VIBE_KV.delete === 'function') {
+      await env.VIBE_KV.delete(rlKey);
+    } else {
+      await env.VIBE_KV.put(rlKey, '0', { expirationTtl: 1 });
+    }
   }
 
   return jsonResponse({ ok: true, verified: true });
@@ -662,6 +681,28 @@ async function handlePostStatus(request: Request, env: Env): Promise<Response> {
   });
 }
 
+async function handleClearCanvas(request: Request, env: Env): Promise<Response> {
+  if (!isAdminAuthorized(request, env)) {
+    return jsonResponse({ ok: false, error: 'Unauthorized admin request.' }, 401);
+  }
+  if (!env.LIVE_ROOM) {
+    return jsonResponse(
+      { ok: false, error: 'LIVE_ROOM Durable Object is not bound.' },
+      503
+    );
+  }
+
+  const id = env.LIVE_ROOM.idFromName('global-vibe-room');
+  const stub = env.LIVE_ROOM.get(id);
+  const res = await stub.fetch(
+    new Request('https://live-room/reset-canvas', { method: 'POST' })
+  );
+  if (!res.ok) {
+    return jsonResponse({ ok: false, error: 'Failed to clear canvas.' }, 500);
+  }
+  return jsonResponse({ ok: true });
+}
+
 async function handleTestDiscord(request: Request, env: Env): Promise<Response> {
   if (!isAdminAuthorized(request, env)) {
     return jsonResponse({ ok: false, error: 'Unauthorized admin request.' }, 401);
@@ -702,209 +743,144 @@ async function handleTestDiscord(request: Request, env: Env): Promise<Response> 
   }
 }
 
-async function handleGetLinks(env: Env): Promise<Response> {
-  if (!env.VIBE_KV) {
-    return jsonResponse({ ok: true, kvConnected: false, links: [] });
+async function handleBadgeSvg(env: Env): Promise<Response> {
+  let statusText = DEFAULT_STATUS_TEXT;
+  let totalCount = 0;
+
+  if (env.VIBE_KV) {
+    const [rawStatus, rawVisits] = await Promise.all([
+      env.VIBE_KV.get(STATUS_KV_KEY),
+      env.VIBE_KV.get(VISITS_KV_KEY),
+    ]);
+    statusText = parseStatusData(rawStatus).text;
+    totalCount = parseVisitsData(rawVisits).totalCount;
   }
-  const raw = await env.VIBE_KV.get(LINKS_KV_KEY);
-  const links = parseLinksData(raw);
-  return jsonResponse({ ok: true, kvConnected: true, links });
+
+  const safeStatus = escapeXml(statusText.slice(0, 32));
+  const checkinsLabel = `${totalCount} ${totalCount === 1 ? 'check-in' : 'check-ins'}`;
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="380" height="84" viewBox="0 0 380 84" role="img" aria-label="Sipiliano Vahai — ${safeStatus}">
+  <rect x="0.5" y="0.5" width="379" height="83" rx="12" fill="#09090B" stroke="#27272A" />
+  <rect x="14" y="16" width="32" height="32" rx="8" fill="#111113" stroke="#27272A" />
+  <text x="30" y="36" text-anchor="middle" fill="#FAFAFA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">SV</text>
+  <text x="58" y="29" fill="#FAFAFA" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="14" font-weight="600">Sipiliano Vahai</text>
+  <circle cx="63" cy="46" r="3.5" fill="#10B981" />
+  <text x="73" y="49.5" fill="#A1A1AA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">${safeStatus}</text>
+  <rect x="268" y="24" width="96" height="36" rx="8" fill="#111113" stroke="#27272A" />
+  <text x="316" y="39" text-anchor="middle" fill="#71717A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9">CLOUDFLARE KV</text>
+  <text x="316" y="53" text-anchor="middle" fill="#FAFAFA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">${escapeXml(checkinsLabel)}</text>
+</svg>`;
+
+  return new Response(svg, {
+    status: 200,
+    headers: {
+      'Content-Type': 'image/svg+xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=30',
+    },
+  });
 }
 
-async function handleCreateLink(request: Request, env: Env): Promise<Response> {
-  if (!isAdminAuthorized(request, env)) {
-    return jsonResponse({ ok: false, error: 'Unauthorized admin request.' }, 401);
-  }
-  if (!env.VIBE_KV) {
-    return jsonResponse({ ok: false, error: 'VIBE_KV is not bound.' }, 503);
-  }
+async function handleWeather(request: Request): Promise<Response> {
+  const cf = (request as any).cf as Record<string, unknown> | undefined;
+  const rawLat = Number(cf?.latitude);
+  const rawLon = Number(cf?.longitude);
+  const hasCoords = Number.isFinite(rawLat) && Number.isFinite(rawLon);
 
-  let slug = '';
-  let targetUrl = '';
-  try {
-    const body = (await request.json()) as Record<string, unknown> | null;
-    if (body && typeof body.slug === 'string') {
-      slug = body.slug.trim().toLowerCase().replace(/^\/+|\/+$/g, '');
-    }
-    if (body && typeof body.url === 'string') {
-      targetUrl = body.url.trim();
-    }
-  } catch {
-    return jsonResponse({ ok: false, error: 'Invalid JSON request body.' }, 400);
-  }
+  const lat = hasCoords ? Number(rawLat.toFixed(2)) : -37.2;
+  const lon = hasCoords ? Number(rawLon.toFixed(2)) : 174.9;
+  const city =
+    typeof cf?.city === 'string' && cf.city.trim() ? cf.city.trim() : 'Auckland';
 
-  if (!/^[a-z0-9-]{1,32}$/.test(slug) || ['api', 'go', 'admin'].includes(slug)) {
-    return jsonResponse(
-      { ok: false, error: 'Slug must be 1–32 lowercase letters, numbers, or hyphens.' },
-      400
-    );
-  }
-
-  try {
-    const parsed = new URL(targetUrl);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return jsonResponse({ ok: false, error: 'URL must use http or https.' }, 400);
-    }
-    targetUrl = parsed.toString();
-  } catch {
-    return jsonResponse({ ok: false, error: 'Please provide a valid URL.' }, 400);
-  }
-
-  const raw = await env.VIBE_KV.get(LINKS_KV_KEY);
-  const links = parseLinksData(raw);
-  const existing = links.find((l) => l.slug === slug);
-
-  const nextLink: ShortLink = {
-    slug,
-    url: targetUrl,
-    clicks: existing ? existing.clicks : 0,
-    createdAt: existing ? existing.createdAt : new Date().toISOString(),
-  };
-
-  const updated = [nextLink, ...links.filter((l) => l.slug !== slug)];
-  await env.VIBE_KV.put(LINKS_KV_KEY, JSON.stringify(updated));
-
-  return jsonResponse({ ok: true, links: updated, link: nextLink });
-}
-
-async function handleDeleteLink(
-  request: Request,
-  env: Env,
-  url: URL
-): Promise<Response> {
-  if (!isAdminAuthorized(request, env)) {
-    return jsonResponse({ ok: false, error: 'Unauthorized admin request.' }, 401);
-  }
-  if (!env.VIBE_KV) {
-    return jsonResponse({ ok: false, error: 'VIBE_KV is not bound.' }, 503);
-  }
-
-  let slug = url.searchParams.get('slug')?.trim().toLowerCase() ?? '';
-  if (!slug) {
-    try {
-      const contentType = request.headers.get('content-type') ?? '';
-      if (contentType.includes('application/json')) {
-        const body = (await request.json()) as Record<string, unknown> | null;
-        if (body && typeof body.slug === 'string') {
-          slug = body.slug.trim().toLowerCase();
-        }
+  const cache = (caches as any)?.default as
+    | {
+        match: (req: Request) => Promise<Response | undefined>;
+        put: (req: Request, res: Response) => Promise<void>;
       }
-    } catch {
-      slug = '';
-    }
-  }
+    | undefined;
 
-  if (!slug) {
-    return jsonResponse({ ok: false, error: 'Missing slug to delete.' }, 400);
-  }
-
-  const raw = await env.VIBE_KV.get(LINKS_KV_KEY);
-  const links = parseLinksData(raw);
-  const updated = links.filter((l) => l.slug !== slug);
-  await env.VIBE_KV.put(LINKS_KV_KEY, JSON.stringify(updated));
-
-  return jsonResponse({ ok: true, links: updated });
-}
-
-async function handleGoRedirect(
-  request: Request,
-  env: Env,
-  url: URL
-): Promise<Response> {
-  const slug = decodeURIComponent(url.pathname.slice('/go/'.length))
-    .replace(/\/+$/, '')
-    .toLowerCase();
-
-  if (!slug || !env.VIBE_KV) {
-    return notFoundGoResponse(slug);
-  }
-
-  const raw = await env.VIBE_KV.get(LINKS_KV_KEY);
-  const links = parseLinksData(raw);
-  const matchIndex = links.findIndex((l) => l.slug === slug);
-
-  if (matchIndex === -1) {
-    return notFoundGoResponse(slug);
-  }
-
-  const matched = links[matchIndex];
-  const updatedClicks = matched.clicks + 1;
-  const updatedLinks = links.map((l, idx) =>
-    idx === matchIndex ? { ...l, clicks: updatedClicks } : l
+  const cacheKey = new Request(
+    `https://edge-cache.internal/api/weather?lat=${lat}&lon=${lon}&city=${encodeURIComponent(city)}`,
+    { method: 'GET' }
   );
 
-  await env.VIBE_KV.put(LINKS_KV_KEY, JSON.stringify(updatedLinks));
-  console.log('LINK_CLICK', slug);
-
-  if (env.DISCORD_WEBHOOK_URL) {
-    try {
-      const cf = (request as any).cf as Record<string, unknown> | undefined;
-      const city = typeof cf?.city === 'string' && cf.city ? cf.city : 'Edge';
-      const colo = typeof cf?.colo === 'string' && cf.colo ? cf.colo : 'EDGE';
-      await fetch(env.DISCORD_WEBHOOK_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          embeds: [
-            {
-              title: `Short Link Clicked · /go/${slug}`,
-              color: 0x6366f1,
-              fields: [
-                { name: 'Target', value: matched.url, inline: false },
-                { name: 'Total Clicks', value: String(updatedClicks), inline: true },
-                { name: 'Location', value: `${city} · ${colo}`, inline: true },
-              ],
-              timestamp: new Date().toISOString(),
-            },
-          ],
-        }),
-      });
-    } catch {
-      // Never block redirect if Discord webhook fails
+  if (cache) {
+    const cached = await cache.match(cacheKey);
+    if (cached) {
+      return cached;
     }
   }
 
-  return Response.redirect(matched.url, 302);
-}
+  try {
+    const meteoUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,wind_speed_10m`;
+    const res = await fetch(meteoUrl, {
+      headers: { Accept: 'application/json' },
+    });
 
-function notFoundGoResponse(slug: string): Response {
-  const safeSlug = slug.replace(/[^a-z0-9-_]/gi, '');
-  const html = `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Link Not Found — Sipiliano Vahai</title>
-    <style>
-      body { margin: 0; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #09090b; color: #fafafa; min-height: 100vh; display: grid; place-items: center; padding: 24px; }
-      .card { max-width: 420px; width: 100%; background: #111113; border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 28px; }
-      .mono { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px; color: #a1a1aa; }
-      h1 { font-size: 20px; margin: 10px 0 8px; letter-spacing: -0.02em; }
-      p { font-size: 14px; color: #a1a1aa; line-height: 1.5; margin: 0 0 20px; }
-      a { display: inline-block; background: #fafafa; color: #09090b; text-decoration: none; font-size: 13px; font-weight: 500; padding: 9px 14px; border-radius: 8px; }
-    </style>
-  </head>
-  <body>
-    <div class="card">
-      <div class="mono">404 · /go/${safeSlug || 'unknown'}</div>
-      <h1>Short link not found</h1>
-      <p>This short link does not exist or has been removed from Sipiliano Vahai’s edge directory.</p>
-      <a href="/">Return to Hub</a>
-    </div>
-  </body>
-</html>`;
+    if (!res.ok) {
+      throw new Error(`Open-Meteo HTTP ${res.status}`);
+    }
 
-  return new Response(html, {
-    status: 404,
-    headers: { 'Content-Type': 'text/html; charset=utf-8' },
-  });
+    const data = (await res.json()) as {
+      current?: {
+        temperature_2m?: number;
+        weather_code?: number;
+        wind_speed_10m?: number;
+      };
+    };
+
+    const tempC =
+      typeof data.current?.temperature_2m === 'number'
+        ? Math.round(data.current.temperature_2m)
+        : 19;
+    const weatherCode =
+      typeof data.current?.weather_code === 'number' ? data.current.weather_code : 1;
+    const windKmh =
+      typeof data.current?.wind_speed_10m === 'number'
+        ? Math.round(data.current.wind_speed_10m)
+        : 12;
+
+    const payload = {
+      ok: true,
+      city,
+      tempC,
+      condition: mapWeatherCode(weatherCode),
+      weatherCode,
+      windKmh,
+      cachedAt: new Date().toISOString(),
+    };
+
+    const response = jsonResponse(payload, 200, {
+      'Cache-Control': 'public, max-age=900',
+    });
+
+    if (cache) {
+      await cache.put(cacheKey, response.clone());
+    }
+
+    return response;
+  } catch {
+    return jsonResponse(
+      {
+        ok: true,
+        city,
+        tempC: 19,
+        condition: 'Mostly Clear',
+        weatherCode: 1,
+        windKmh: 12,
+        cachedAt: new Date().toISOString(),
+        fallback: true,
+      },
+      200,
+      { 'Cache-Control': 'public, max-age=120' }
+    );
+  }
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    // Real-Time Durable Object WebSocket endpoint
+    // Real-Time Durable Object WebSocket endpoint (Shared 12x12 Canvas + Presence)
     if (url.pathname === '/api/live') {
       if (!env.LIVE_ROOM) {
         return jsonResponse(
@@ -917,28 +893,23 @@ export default {
       return stub.fetch(request);
     }
 
-    // Custom Short Link Redirects (/go/:slug)
-    if (url.pathname.startsWith('/go/')) {
+    // Dynamic Live Status SVG Badge
+    if (url.pathname === '/badge.svg') {
       if (request.method === 'GET') {
-        return handleGoRedirect(request, env, url);
+        return handleBadgeSvg(env);
       }
-      return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405);
+      return new Response('Method not allowed', { status: 405 });
     }
 
-    if (url.pathname === '/api/edge') {
+    // Edge-Cached Live Weather
+    if (url.pathname === '/api/weather') {
       if (request.method === 'GET') {
-        return handleEdgeRequest(request);
+        return handleWeather(request);
       }
       return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405);
     }
 
-    if (url.pathname === '/api/idea') {
-      if (request.method === 'POST') {
-        return handleIdeaRequest(request);
-      }
-      return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405);
-    }
-
+    // Cross-Device Check-Ins
     if (url.pathname === '/api/checkins') {
       if (request.method === 'GET') {
         return handleGetCheckins(env);
@@ -963,13 +934,6 @@ export default {
       return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405);
     }
 
-    if (url.pathname === '/api/links') {
-      if (request.method === 'GET') {
-        return handleGetLinks(env);
-      }
-      return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405);
-    }
-
     // Protected Admin Endpoints
     if (url.pathname === '/api/admin/verify') {
       if (request.method === 'POST') {
@@ -985,19 +949,16 @@ export default {
       return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405);
     }
 
-    if (url.pathname === '/api/admin/test-discord') {
+    if (url.pathname === '/api/admin/clear-canvas') {
       if (request.method === 'POST') {
-        return handleTestDiscord(request, env);
+        return handleClearCanvas(request, env);
       }
       return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405);
     }
 
-    if (url.pathname === '/api/admin/links') {
+    if (url.pathname === '/api/admin/test-discord') {
       if (request.method === 'POST') {
-        return handleCreateLink(request, env);
-      }
-      if (request.method === 'DELETE') {
-        return handleDeleteLink(request, env, url);
+        return handleTestDiscord(request, env);
       }
       return jsonResponse({ ok: false, error: 'Method not allowed.' }, 405);
     }
