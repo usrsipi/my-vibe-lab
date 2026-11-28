@@ -47,9 +47,47 @@ export interface CheckinsResponse {
   discordNotified?: boolean;
 }
 
-const PREVIEW_CHECKINS_KEY = 'sv-preview-checkins';
+export interface SiteStatusResponse {
+  ok: boolean;
+  status: string;
+  updatedAt: string | null;
+  mode: 'live' | 'preview';
+}
 
-function detectClientDevice(): string {
+export interface ShortLink {
+  slug: string;
+  url: string;
+  clicks: number;
+  createdAt: string;
+}
+
+export interface LinksResponse {
+  ok: boolean;
+  kvConnected: boolean;
+  links: ShortLink[];
+  mode: 'live' | 'preview';
+}
+
+const PREVIEW_CHECKINS_KEY = 'sv-preview-checkins';
+const PREVIEW_STATUS_KEY = 'sv-preview-status';
+const PREVIEW_LINKS_KEY = 'sv-preview-links';
+
+const DEFAULT_PREVIEW_LINKS: ShortLink[] = [
+  {
+    slug: 'github',
+    url: 'https://github.com',
+    clicks: 12,
+    createdAt: '2026-11-28T00:00:00.000Z',
+  },
+  {
+    slug: 'yt',
+    url: 'https://youtube.com',
+    clicks: 7,
+    createdAt: '2026-11-28T00:00:00.000Z',
+  },
+];
+
+export function detectClientDevice(): string {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   if (/iPhone/i.test(ua)) return 'iPhone';
   if (/iPad/i.test(ua)) return 'iPad';
@@ -77,6 +115,19 @@ function readPreviewCheckins(): { totalCount: number; recent: CheckinEntry[] } {
     // Ignore storage errors
   }
   return { totalCount: 0, recent: [] };
+}
+
+function readPreviewLinks(): ShortLink[] {
+  try {
+    const raw = localStorage.getItem(PREVIEW_LINKS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return DEFAULT_PREVIEW_LINKS;
 }
 
 export async function fetchEdgeTelemetry(): Promise<EdgeTelemetryResponse> {
@@ -278,5 +329,398 @@ export async function postCheckin(note?: string): Promise<CheckinsResponse> {
     recent: updated.recent,
     mode: 'preview',
     discordNotified: false,
+  };
+}
+
+export async function deleteCheckins(
+  pin: string,
+  id?: string
+): Promise<CheckinsResponse & { error?: string }> {
+  try {
+    const url = id
+      ? `/api/checkins?id=${encodeURIComponent(id)}`
+      : '/api/checkins';
+    const response = await fetch(url, {
+      method: 'DELETE',
+      headers: {
+        Accept: 'application/json',
+        'x-admin-pin': pin,
+      },
+    });
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType.includes('application/json')) {
+      const data = await response.json();
+      if (!response.ok) {
+        return {
+          ok: false,
+          kvConnected: false,
+          totalCount: 0,
+          recent: [],
+          mode: 'live',
+          error: String(data?.error ?? 'Unauthorized'),
+        };
+      }
+      return {
+        ok: true,
+        kvConnected: Boolean(data.kvConnected),
+        totalCount: Number(data.totalCount ?? 0),
+        recent: Array.isArray(data.recent) ? data.recent : [],
+        mode: 'live',
+      };
+    }
+  } catch {
+    // Fall back in local preview
+  }
+
+  const current = readPreviewCheckins();
+  const updated = id
+    ? {
+        totalCount: Math.max(0, current.totalCount - 1),
+        recent: current.recent.filter((item) => item.id !== id),
+      }
+    : { totalCount: 0, recent: [] };
+
+  try {
+    localStorage.setItem(PREVIEW_CHECKINS_KEY, JSON.stringify(updated));
+  } catch {
+    // Ignore storage errors
+  }
+
+  return {
+    ok: true,
+    kvConnected: false,
+    totalCount: updated.totalCount,
+    recent: updated.recent,
+    mode: 'preview',
+  };
+}
+
+export async function fetchSiteStatus(): Promise<SiteStatusResponse> {
+  try {
+    const response = await fetch('/api/status', {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    });
+    const contentType = response.headers.get('content-type') ?? '';
+    if (response.ok && contentType.includes('application/json')) {
+      const data = await response.json();
+      if (data && data.ok) {
+        return {
+          ok: true,
+          status: String(data.status ?? 'Available / Building'),
+          updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : null,
+          mode: 'live',
+        };
+      }
+    }
+  } catch {
+    // Preview fallback
+  }
+
+  let saved = 'Available / Building';
+  try {
+    const raw = localStorage.getItem(PREVIEW_STATUS_KEY);
+    if (raw) saved = raw;
+  } catch {
+    // Ignore storage errors
+  }
+
+  return {
+    ok: true,
+    status: saved,
+    updatedAt: null,
+    mode: 'preview',
+  };
+}
+
+export async function verifyAdminPin(
+  pin: string
+): Promise<{ ok: boolean; mode: 'live' | 'preview'; error?: string }> {
+  try {
+    const response = await fetch('/api/admin/verify', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ pin }),
+    });
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType.includes('application/json')) {
+      const data = await response.json();
+      if (response.ok && data?.ok) {
+        return { ok: true, mode: 'live' };
+      }
+      return {
+        ok: false,
+        mode: 'live',
+        error: String(data?.error ?? 'Incorrect PIN.'),
+      };
+    }
+  } catch {
+    // Preview fallback
+  }
+
+  if (pin.trim().length < 4) {
+    return {
+      ok: false,
+      mode: 'preview',
+      error: 'Enter at least 4 characters in Preview Fallback Mode.',
+    };
+  }
+  return { ok: true, mode: 'preview' };
+}
+
+export async function updateAdminStatus(
+  pin: string,
+  status: string
+): Promise<SiteStatusResponse & { error?: string }> {
+  const cleanStatus = status.trim().slice(0, 48);
+
+  try {
+    const response = await fetch('/api/admin/status', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-admin-pin': pin,
+      },
+      body: JSON.stringify({ status: cleanStatus }),
+    });
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType.includes('application/json')) {
+      const data = await response.json();
+      if (!response.ok) {
+        return {
+          ok: false,
+          status: cleanStatus,
+          updatedAt: null,
+          mode: 'live',
+          error: String(data?.error ?? 'Unauthorized'),
+        };
+      }
+      return {
+        ok: true,
+        status: String(data.status ?? cleanStatus),
+        updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : null,
+        mode: 'live',
+      };
+    }
+  } catch {
+    // Preview fallback
+  }
+
+  try {
+    localStorage.setItem(PREVIEW_STATUS_KEY, cleanStatus);
+  } catch {
+    // Ignore storage errors
+  }
+  return {
+    ok: true,
+    status: cleanStatus,
+    updatedAt: new Date().toISOString(),
+    mode: 'preview',
+  };
+}
+
+export async function testDiscordWebhook(
+  pin: string
+): Promise<{ ok: boolean; mode: 'live' | 'preview'; error?: string }> {
+  try {
+    const response = await fetch('/api/admin/test-discord', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'x-admin-pin': pin,
+      },
+    });
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType.includes('application/json')) {
+      const data = await response.json();
+      if (response.ok && data?.ok) {
+        return { ok: true, mode: 'live' };
+      }
+      return {
+        ok: false,
+        mode: 'live',
+        error: String(data?.error ?? 'Failed to send Discord test alert.'),
+      };
+    }
+  } catch {
+    // Preview fallback
+  }
+
+  return { ok: true, mode: 'preview' };
+}
+
+export async function fetchShortLinks(): Promise<LinksResponse> {
+  try {
+    const response = await fetch('/api/links', {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    });
+    const contentType = response.headers.get('content-type') ?? '';
+    if (response.ok && contentType.includes('application/json')) {
+      const data = await response.json();
+      if (data && data.ok) {
+        return {
+          ok: true,
+          kvConnected: Boolean(data.kvConnected),
+          links: Array.isArray(data.links) ? data.links : [],
+          mode: 'live',
+        };
+      }
+    }
+  } catch {
+    // Preview fallback
+  }
+
+  return {
+    ok: true,
+    kvConnected: false,
+    links: readPreviewLinks(),
+    mode: 'preview',
+  };
+}
+
+export async function createShortLink(
+  pin: string,
+  slug: string,
+  url: string
+): Promise<LinksResponse & { error?: string }> {
+  const cleanSlug = slug.trim().toLowerCase().replace(/^\/+|\/+$/g, '');
+  const cleanUrl = url.trim();
+
+  try {
+    const response = await fetch('/api/admin/links', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-admin-pin': pin,
+      },
+      body: JSON.stringify({ slug: cleanSlug, url: cleanUrl }),
+    });
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType.includes('application/json')) {
+      const data = await response.json();
+      if (!response.ok) {
+        return {
+          ok: false,
+          kvConnected: false,
+          links: [],
+          mode: 'live',
+          error: String(data?.error ?? 'Failed to save link.'),
+        };
+      }
+      return {
+        ok: true,
+        kvConnected: true,
+        links: Array.isArray(data.links) ? data.links : [],
+        mode: 'live',
+      };
+    }
+  } catch {
+    // Preview fallback
+  }
+
+  if (!/^[a-z0-9-]{1,32}$/.test(cleanSlug)) {
+    return {
+      ok: false,
+      kvConnected: false,
+      links: readPreviewLinks(),
+      mode: 'preview',
+      error: 'Slug must be 1–32 lowercase letters, numbers, or hyphens.',
+    };
+  }
+
+  try {
+    new URL(cleanUrl);
+  } catch {
+    return {
+      ok: false,
+      kvConnected: false,
+      links: readPreviewLinks(),
+      mode: 'preview',
+      error: 'Please enter a valid http/https URL.',
+    };
+  }
+
+  const current = readPreviewLinks();
+  const next: ShortLink = {
+    slug: cleanSlug,
+    url: cleanUrl,
+    clicks: 0,
+    createdAt: new Date().toISOString(),
+  };
+  const updated = [next, ...current.filter((l) => l.slug !== cleanSlug)];
+
+  try {
+    localStorage.setItem(PREVIEW_LINKS_KEY, JSON.stringify(updated));
+  } catch {
+    // Ignore storage errors
+  }
+
+  return {
+    ok: true,
+    kvConnected: false,
+    links: updated,
+    mode: 'preview',
+  };
+}
+
+export async function deleteShortLink(
+  pin: string,
+  slug: string
+): Promise<LinksResponse & { error?: string }> {
+  try {
+    const response = await fetch(
+      `/api/admin/links?slug=${encodeURIComponent(slug)}`,
+      {
+        method: 'DELETE',
+        headers: {
+          Accept: 'application/json',
+          'x-admin-pin': pin,
+        },
+      }
+    );
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType.includes('application/json')) {
+      const data = await response.json();
+      if (!response.ok) {
+        return {
+          ok: false,
+          kvConnected: false,
+          links: [],
+          mode: 'live',
+          error: String(data?.error ?? 'Failed to delete link.'),
+        };
+      }
+      return {
+        ok: true,
+        kvConnected: true,
+        links: Array.isArray(data.links) ? data.links : [],
+        mode: 'live',
+      };
+    }
+  } catch {
+    // Preview fallback
+  }
+
+  const updated = readPreviewLinks().filter((l) => l.slug !== slug);
+  try {
+    localStorage.setItem(PREVIEW_LINKS_KEY, JSON.stringify(updated));
+  } catch {
+    // Ignore storage errors
+  }
+
+  return {
+    ok: true,
+    kvConnected: false,
+    links: updated,
+    mode: 'preview',
   };
 }

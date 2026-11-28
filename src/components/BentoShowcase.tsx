@@ -2,16 +2,23 @@ import { useEffect, useState } from 'react';
 import {
   Activity,
   ArrowUpRight,
+  BellRing,
   Check,
   Copy,
   Database,
   ExternalLink,
   Laptop,
+  Link2,
   Loader2,
+  Lock,
+  Plus,
   RefreshCw,
   Send,
+  ShieldCheck,
   Smartphone,
+  Trash2,
   X,
+  Zap,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
@@ -29,6 +36,7 @@ import {
   CheckinsResponse,
   EdgeTelemetryResponse,
   IdeaApiResponse,
+  ShortLink,
 } from '../lib/api';
 import { cn } from '../lib/utils';
 
@@ -37,6 +45,10 @@ interface BentoShowcaseProps {
   pingHistory: number[];
   isPinging: boolean;
   onPingEdge: () => Promise<void>;
+  liveCount: number;
+  liveConnected: boolean;
+  lastPulse: { device: string; at: string } | null;
+  onSendPulse: () => void;
   ideaCategory: IdeaCategory;
   onSelectIdeaCategory: (cat: IdeaCategory) => void;
   currentIdea: IdeaApiResponse | null;
@@ -49,7 +61,23 @@ interface BentoShowcaseProps {
   isSubmittingCheckin: boolean;
   onRefreshCheckins: () => Promise<void>;
   onSubmitCheckin: (note: string) => Promise<void>;
+  shortLinks: ShortLink[];
+  isAdminUnlocked: boolean;
+  siteStatus: string;
+  onUpdateStatus: (status: string) => Promise<void>;
+  onTestDiscord: () => Promise<void>;
+  onDeleteCheckin: (id?: string) => Promise<void>;
+  onCreateLink: (slug: string, url: string) => Promise<boolean>;
+  onDeleteLink: (slug: string) => Promise<void>;
+  onLockAdmin: () => void;
 }
+
+const STATUS_PRESETS = [
+  'Available / Building',
+  'Shipping v2',
+  'Deep Focus',
+  'Offline',
+];
 
 function formatRelativeTime(isoTimestamp: string, nowMs: number): string {
   const then = Date.parse(isoTimestamp);
@@ -74,6 +102,10 @@ export function BentoShowcase({
   pingHistory,
   isPinging,
   onPingEdge,
+  liveCount,
+  liveConnected,
+  lastPulse,
+  onSendPulse,
   ideaCategory,
   onSelectIdeaCategory,
   currentIdea,
@@ -86,12 +118,32 @@ export function BentoShowcase({
   isSubmittingCheckin,
   onRefreshCheckins,
   onSubmitCheckin,
+  shortLinks,
+  isAdminUnlocked,
+  siteStatus,
+  onUpdateStatus,
+  onTestDiscord,
+  onDeleteCheckin,
+  onCreateLink,
+  onDeleteLink,
+  onLockAdmin,
 }: BentoShowcaseProps) {
   const [selectedExperiment, setSelectedExperiment] =
     useState<FeaturedExperiment | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [checkinNote, setCheckinNote] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Admin panel local inputs
+  const [statusInput, setStatusInput] = useState(siteStatus);
+  const [linkSlug, setLinkSlug] = useState('');
+  const [linkUrl, setLinkUrl] = useState('');
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [savingLink, setSavingLink] = useState(false);
+
+  useEffect(() => {
+    setStatusInput(siteStatus);
+  }, [siteStatus]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 5000);
@@ -133,9 +185,39 @@ export function BentoShowcase({
     }
   };
 
+  const handleCopyShortUrl = async (slug: string) => {
+    const fullUrl = `${window.location.origin}/go/${slug}`;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      toast.success(`Copied /go/${slug}`, { description: fullUrl });
+    } catch {
+      toast.error('Unable to access clipboard');
+    }
+  };
+
   const handleIdeaSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     void onGenerateIdea(ideaCategory);
+  };
+
+  const handleStatusSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!statusInput.trim()) return;
+    setSavingStatus(true);
+    await onUpdateStatus(statusInput.trim());
+    setSavingStatus(false);
+  };
+
+  const handleLinkSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkSlug.trim() || !linkUrl.trim()) return;
+    setSavingLink(true);
+    const ok = await onCreateLink(linkSlug.trim(), linkUrl.trim());
+    setSavingLink(false);
+    if (ok) {
+      setLinkSlug('');
+      setLinkUrl('');
+    }
   };
 
   return (
@@ -145,12 +227,12 @@ export function BentoShowcase({
       className="mx-auto max-w-5xl px-4 pb-20 sm:px-6"
     >
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Card 1 (Wide): Live Edge Telemetry */}
+        {/* Card 1 (Wide): Live Edge Telemetry + Real-Time Pulse */}
         <div
           id="edge-telemetry"
           className="lg:col-span-7 flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#111113] p-5 sm:p-6"
         >
-          <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
                 <span
@@ -159,7 +241,7 @@ export function BentoShowcase({
                   style={{ backgroundColor: 'var(--accent-dot)' }}
                 />
                 <span className="font-mono text-[11px] uppercase tracking-wider text-[#A1A1AA]">
-                  Live Edge Telemetry · GET /api/edge
+                  Live Edge Telemetry · {liveCount} Live
                 </span>
               </div>
               <h2 className="mt-1.5 text-lg font-semibold tracking-tight text-[#FAFAFA]">
@@ -169,24 +251,36 @@ export function BentoShowcase({
               </h2>
             </div>
 
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.97 }}
-              disabled={isPinging}
-              onClick={() => void onPingEdge()}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/[0.1] bg-[#09090B] px-3 text-xs font-medium text-[#FAFAFA] transition-colors hover:border-white/[0.2] hover:bg-white/[0.04] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)]"
-            >
-              {isPinging ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#A1A1AA]" aria-hidden="true" />
-              ) : (
-                <Activity className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
-              )}
-              <span>Ping Edge API</span>
-            </motion.button>
+            <div className="flex flex-wrap items-center gap-2">
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                onClick={onSendPulse}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-300 transition-colors hover:border-emerald-500/50 hover:bg-emerald-500/15 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)]"
+              >
+                <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Send Live Pulse ⚡</span>
+              </motion.button>
+
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.97 }}
+                disabled={isPinging}
+                onClick={() => void onPingEdge()}
+                className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/[0.1] bg-[#09090B] px-3 text-xs font-medium text-[#FAFAFA] transition-colors hover:border-white/[0.2] hover:bg-white/[0.04] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)]"
+              >
+                {isPinging ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#A1A1AA]" aria-hidden="true" />
+                ) : (
+                  <Activity className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
+                )}
+                <span>Ping Edge API</span>
+              </motion.button>
+            </div>
           </div>
 
           {/* Telemetry Readout Grid */}
-          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-xl border border-white/[0.06] bg-[#09090B] p-3">
               <p className="font-mono text-[10px] text-[#A1A1AA]">COLO</p>
               <p className="mt-1 font-mono text-sm font-medium tabular-nums text-[#FAFAFA]">
@@ -200,9 +294,9 @@ export function BentoShowcase({
               </p>
             </div>
             <div className="rounded-xl border border-white/[0.06] bg-[#09090B] p-3">
-              <p className="font-mono text-[10px] text-[#A1A1AA]">PROTOCOL</p>
-              <p className="mt-1 font-mono text-sm font-medium text-[#FAFAFA]">
-                {edgeStatus?.protocol ?? '—'}
+              <p className="font-mono text-[10px] text-[#A1A1AA]">WEBSOCKET</p>
+              <p className="mt-1 font-mono text-xs font-medium text-[#FAFAFA]">
+                {liveConnected ? 'DO Connected' : 'Preview Mode'}
               </p>
             </div>
             <div className="rounded-xl border border-white/[0.06] bg-[#09090B] p-3">
@@ -213,7 +307,7 @@ export function BentoShowcase({
             </div>
           </div>
 
-          {/* Sparkline / Latency Bar History + Runtime Footer */}
+          {/* Live Pulse Readout + Sparkline Bars */}
           <div className="mt-5 flex flex-col gap-3 border-t border-white/[0.08] pt-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <p className="font-mono text-[11px] text-[#A1A1AA]">
@@ -223,13 +317,15 @@ export function BentoShowcase({
                 </span>
               </p>
               <p className="font-mono text-[11px] tabular-nums text-zinc-500">
-                {edgeStatus
-                  ? `Server Time: ${new Date(edgeStatus.serverTime).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                      second: '2-digit',
-                    })}`
-                  : 'Awaiting response'}
+                {lastPulse
+                  ? `Last Pulse: ${lastPulse.device} (${formatRelativeTime(lastPulse.at, nowMs)})`
+                  : edgeStatus
+                    ? `Server Time: ${new Date(edgeStatus.serverTime).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit',
+                      })}`
+                    : 'Awaiting response'}
               </p>
             </div>
 
@@ -495,7 +591,7 @@ export function BentoShowcase({
             </div>
           </div>
 
-          {/* Subtle Accent Preference (Focus Rings & Status Dot) */}
+          {/* Subtle Accent Preference */}
           <div className="mt-5 border-t border-white/[0.08] pt-4">
             <div className="flex items-center justify-between gap-3">
               <span className="font-mono text-[11px] text-[#A1A1AA]">
@@ -542,7 +638,7 @@ export function BentoShowcase({
           className="lg:col-span-12 rounded-2xl border border-white/[0.08] bg-[#111113] p-5 sm:p-6"
         >
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            {/* Left column: Counter, KV Badge, Note Input & Check-In Action */}
+            {/* Left column */}
             <div className="lg:col-span-5 flex flex-col justify-between gap-5 lg:border-r lg:border-white/[0.08] lg:pr-6">
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -550,7 +646,6 @@ export function BentoShowcase({
                     Cross-Device KV · /api/checkin
                   </span>
 
-                  {/* KV Connected Status Badge */}
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#09090B] px-2.5 py-0.5 font-mono text-[10px] text-[#A1A1AA]">
                     <span
                       aria-hidden="true"
@@ -701,9 +796,21 @@ export function BentoShowcase({
                             </div>
                           </div>
 
-                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-500">
-                            {formatRelativeTime(entry.timestamp, nowMs)}
-                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="font-mono text-[11px] tabular-nums text-zinc-500">
+                              {formatRelativeTime(entry.timestamp, nowMs)}
+                            </span>
+                            {isAdminUnlocked && (
+                              <button
+                                type="button"
+                                onClick={() => void onDeleteCheckin(entry.id)}
+                                aria-label={`Delete check-in from ${entry.device}`}
+                                className="flex h-6 w-6 items-center justify-center rounded border border-white/[0.08] bg-[#09090B] text-zinc-500 transition-colors hover:border-rose-500/40 hover:text-rose-400 cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
                         </motion.div>
                       );
                     })}
@@ -722,6 +829,248 @@ export function BentoShowcase({
             </div>
           </div>
         </div>
+
+        {/* Card 6: Short Links Directory (/go/*) */}
+        <div
+          id="short-links"
+          className="lg:col-span-12 rounded-2xl border border-white/[0.08] bg-[#111113] p-5 sm:p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[#A1A1AA]">
+                Edge Redirects · GET /go/:slug
+              </p>
+              <h2 className="mt-1 text-lg font-semibold tracking-tight text-[#FAFAFA]">
+                Short Links &amp; Click Tracker
+              </h2>
+            </div>
+
+            <span className="font-mono text-xs text-zinc-500">
+              {shortLinks.length} {shortLinks.length === 1 ? 'link' : 'links'}
+            </span>
+          </div>
+
+          {shortLinks.length > 0 ? (
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {shortLinks.map((item) => (
+                <div
+                  key={item.slug}
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#09090B] p-4"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <a
+                        href={`/go/${item.slug}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 font-mono text-sm font-medium text-[#FAFAFA] hover:text-[var(--accent-text)] truncate"
+                      >
+                        <Link2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent-text)]" />
+                        <span className="truncate">/go/{item.slug}</span>
+                      </a>
+                      <span className="font-mono text-[11px] tabular-nums text-[#A1A1AA] shrink-0">
+                        {item.clicks} {item.clicks === 1 ? 'click' : 'clicks'}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 truncate font-mono text-[11px] text-zinc-500">
+                      {item.url}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyShortUrl(item.slug)}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#111113] px-2.5 font-mono text-[11px] text-[#A1A1AA] transition-colors hover:border-white/[0.16] hover:text-[#FAFAFA] cursor-pointer"
+                    >
+                      <Copy className="h-3 w-3" aria-hidden="true" />
+                      <span>Copy URL</span>
+                    </button>
+
+                    <div className="flex items-center gap-1.5">
+                      <a
+                        href={`/go/${item.slug}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={`Open /go/${item.slug}`}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/[0.08] bg-[#111113] text-[#A1A1AA] transition-colors hover:text-[#FAFAFA]"
+                      >
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                      {isAdminUnlocked && (
+                        <button
+                          type="button"
+                          onClick={() => void onDeleteLink(item.slug)}
+                          aria-label={`Delete /go/${item.slug}`}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/[0.08] bg-[#111113] text-zinc-500 transition-colors hover:border-rose-500/40 hover:text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-4 rounded-xl border border-dashed border-white/[0.08] bg-[#09090B]/60 py-8 px-4 text-center">
+              <p className="text-xs font-medium text-[#FAFAFA]">
+                No short links published yet
+              </p>
+              <p className="mt-1 text-xs text-[#A1A1AA]">
+                Unlock Admin Mode via the lock icon in the navbar to create /go/* links.
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Secret Admin Control Panel (Visible only when unlocked via ADMIN_PIN) */}
+        <AnimatePresence>
+          {isAdminUnlocked && (
+            <motion.div
+              id="admin-panel"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="lg:col-span-12 rounded-2xl border border-[var(--accent-soft-border)] bg-[#111113] p-5 sm:p-6"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--accent-soft-border)] bg-[var(--accent-soft-bg)] text-[var(--accent-text)]">
+                    <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h2 className="text-base font-semibold tracking-tight text-[#FAFAFA]">
+                      Admin Control Panel
+                    </h2>
+                    <p className="font-mono text-[11px] text-[#A1A1AA]">
+                      Session unlocked · Manage status, Discord alerts, KV logs, and /go/* links
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onLockAdmin}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#09090B] px-3 text-xs font-medium text-[#A1A1AA] transition-colors hover:text-[#FAFAFA] cursor-pointer"
+                >
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Lock Admin</span>
+                </button>
+              </div>
+
+              <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
+                {/* 1. Update Live Navbar Status */}
+                <div className="rounded-xl border border-white/[0.08] bg-[#09090B] p-4 space-y-3">
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-[#A1A1AA]">
+                    Live Navbar Status
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {STATUS_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => void onUpdateStatus(preset)}
+                        className={cn(
+                          'rounded-md border px-2 py-1 font-mono text-[10px] transition-colors cursor-pointer',
+                          siteStatus === preset
+                            ? 'border-[var(--accent-soft-border)] bg-[var(--accent-soft-bg)] text-[#FAFAFA]'
+                            : 'border-white/[0.08] bg-[#111113] text-[#A1A1AA] hover:text-[#FAFAFA]'
+                        )}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                  <form onSubmit={(e) => void handleStatusSubmit(e)} className="flex gap-2">
+                    <input
+                      type="text"
+                      maxLength={48}
+                      value={statusInput}
+                      onChange={(e) => setStatusInput(e.target.value)}
+                      placeholder="Custom status…"
+                      className="h-8 flex-1 rounded-lg border border-white/[0.08] bg-[#111113] px-2.5 text-xs text-[#FAFAFA] focus:border-[var(--accent-ring)] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingStatus}
+                      className="h-8 rounded-lg bg-[#FAFAFA] px-3 text-xs font-medium text-[#09090B] hover:bg-zinc-200 disabled:opacity-50 cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </form>
+                </div>
+
+                {/* 2. Create Short Link */}
+                <div className="rounded-xl border border-white/[0.08] bg-[#09090B] p-4 space-y-3">
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-[#A1A1AA]">
+                    Create /go/* Short Link
+                  </p>
+                  <form onSubmit={(e) => void handleLinkSubmit(e)} className="space-y-2">
+                    <div className="flex items-center rounded-lg border border-white/[0.08] bg-[#111113] px-2.5">
+                      <span className="font-mono text-xs text-zinc-500">/go/</span>
+                      <input
+                        type="text"
+                        value={linkSlug}
+                        onChange={(e) => setLinkSlug(e.target.value)}
+                        placeholder="github"
+                        className="h-8 w-full bg-transparent pl-1 font-mono text-xs text-[#FAFAFA] focus:outline-none"
+                      />
+                    </div>
+                    <input
+                      type="url"
+                      value={linkUrl}
+                      onChange={(e) => setLinkUrl(e.target.value)}
+                      placeholder="https://github.com/..."
+                      className="h-8 w-full rounded-lg border border-white/[0.08] bg-[#111113] px-2.5 font-mono text-xs text-[#FAFAFA] focus:border-[var(--accent-ring)] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingLink || !linkSlug.trim() || !linkUrl.trim()}
+                      className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-[#FAFAFA] px-3 text-xs font-medium text-[#09090B] hover:bg-zinc-200 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{savingLink ? 'Saving…' : 'Create Short Link'}</span>
+                    </button>
+                  </form>
+                </div>
+
+                {/* 3. Webhook & KV Moderation */}
+                <div className="rounded-xl border border-white/[0.08] bg-[#09090B] p-4 flex flex-col justify-between gap-3">
+                  <div>
+                    <p className="font-mono text-[11px] uppercase tracking-wider text-[#A1A1AA]">
+                      System Actions
+                    </p>
+                    <p className="mt-1 text-xs text-zinc-400">
+                      Trigger a live Discord test embed or wipe all stored KV check-ins.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => void onTestDiscord()}
+                      className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#111113] px-3 text-xs font-medium text-[#FAFAFA] transition-colors hover:border-white/[0.2] cursor-pointer"
+                    >
+                      <BellRing className="h-3.5 w-3.5 text-[var(--accent-text)]" />
+                      <span>Test Discord Alert</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void onDeleteCheckin()}
+                      className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/20 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Clear All Check-Ins</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Experiment Detail Modal */}

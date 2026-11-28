@@ -3,10 +3,13 @@ import {
   Activity,
   ArrowRight,
   Copy,
+  Link2,
+  Lock,
   Palette,
   Send,
   Smartphone,
   Terminal,
+  Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -18,18 +21,24 @@ import {
 interface CommandPaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  isAdminUnlocked: boolean;
   onPingEdge: () => Promise<void>;
+  onSendPulse: () => void;
   onForgeIdea: () => Promise<void>;
   onCheckInDevice: () => Promise<void>;
+  onOpenAdmin: () => void;
   onChangeAccent: (accent: AccentPreference) => void;
 }
 
 export function CommandPalette({
   open,
   onOpenChange,
+  isAdminUnlocked,
   onPingEdge,
+  onSendPulse,
   onForgeIdea,
   onCheckInDevice,
+  onOpenAdmin,
   onChangeAccent,
 }: CommandPaletteProps) {
   const jumpTo = (selector: string) => {
@@ -41,6 +50,11 @@ export function CommandPalette({
   const handlePingAction = () => {
     onOpenChange(false);
     void onPingEdge();
+  };
+
+  const handlePulseAction = () => {
+    onOpenChange(false);
+    onSendPulse();
   };
 
   const handleForgeAction = () => {
@@ -55,6 +69,11 @@ export function CommandPalette({
     const el = document.querySelector('#device-checkins');
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     void onCheckInDevice();
+  };
+
+  const handleAdminAction = () => {
+    onOpenChange(false);
+    onOpenAdmin();
   };
 
   const handleCopyEmail = async () => {
@@ -107,7 +126,7 @@ export function CommandPalette({
           </kbd>
         </div>
 
-        <Command.List className="max-h-[340px] overflow-y-auto p-2">
+        <Command.List className="max-h-[360px] overflow-y-auto p-2">
           <Command.Empty className="py-8 text-center font-mono text-xs text-zinc-500">
             No matching commands found.
           </Command.Empty>
@@ -145,16 +164,24 @@ export function CommandPalette({
               <span className="font-mono text-[10px] text-zinc-500">#kv</span>
             </Command.Item>
 
-            <Command.Item onSelect={() => jumpTo('#stack-links')}>
+            <Command.Item onSelect={() => jumpTo('#short-links')}>
               <span className="flex items-center gap-2">
-                <ArrowRight className="h-3.5 w-3.5 text-[#A1A1AA]" />
-                <span>Jump to Stack &amp; Links</span>
+                <Link2 className="h-3.5 w-3.5 text-[#A1A1AA]" />
+                <span>Jump to Short Links (/go/*)</span>
               </span>
-              <span className="font-mono text-[10px] text-zinc-500">#stack</span>
+              <span className="font-mono text-[10px] text-zinc-500">/go</span>
             </Command.Item>
           </Command.Group>
 
-          <Command.Group heading="Actions">
+          <Command.Group heading="Live & Edge Actions">
+            <Command.Item onSelect={handlePulseAction}>
+              <span className="flex items-center gap-2">
+                <Zap className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Send Live Pulse ⚡ (All Devices)</span>
+              </span>
+              <span className="font-mono text-[10px] text-zinc-500">WSS</span>
+            </Command.Item>
+
             <Command.Item onSelect={handlePingAction}>
               <span className="flex items-center gap-2">
                 <Activity className="h-3.5 w-3.5 text-[var(--accent-text)]" />
@@ -177,6 +204,16 @@ export function CommandPalette({
                 <span>Check In Current Device (/api/checkin)</span>
               </span>
               <span className="font-mono text-[10px] text-zinc-500">KV</span>
+            </Command.Item>
+
+            <Command.Item onSelect={handleAdminAction}>
+              <span className="flex items-center gap-2">
+                <Lock className="h-3.5 w-3.5 text-[var(--accent-text)]" />
+                <span>
+                  {isAdminUnlocked ? 'Admin Mode (Open Panel)' : 'Admin Mode (Enter PIN)'}
+                </span>
+              </span>
+              <span className="font-mono text-[10px] text-zinc-500">ADMIN</span>
             </Command.Item>
 
             <Command.Item onSelect={() => void handleCopyEmail()}>
